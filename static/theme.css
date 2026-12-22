@@ -1,0 +1,75 @@
+.theme-toggle {
+  position: fixed !important;
+  z-index: 10;
+  top: 16px;
+  right: 16px;
+  width: auto !important;
+  min-height: 38px !important;
+  padding: 7px 12px !important;
+  border: 1px solid #d6d2fb !important;
+  border-radius: 999px !important;
+  color: #5144c1 !important;
+  background: #fff !important;
+  box-shadow: 0 4px 14px rgba(34, 43, 74, .1);
+  font: 600 .88rem/1.2 system-ui, sans-serif !important;
+  cursor: pointer;
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+html[data-theme="dark"] body {
+  color: #edf0fa !important;
+  background: radial-gradient(circle at top left, #262044, transparent 38%), #121827 !important;
+}
+
+html[data-theme="dark"] main,
+html[data-theme="dark"] header,
+html[data-theme="dark"] .biometric-card,
+html[data-theme="dark"] footer,
+html[data-theme="dark"] .locked {
+  color: #edf0fa !important;
+  background-color: #1d2639 !important;
+  border-color: #37445d !important;
+}
+
+html[data-theme="dark"] input {
+  color: #edf0fa !important;
+  background-color: #151d2e !important;
+  border-color: #46536c !important;
+}
+
+html[data-theme="dark"] input::placeholder {
+  color: #a6b1c7;
+}
+
+html[data-theme="dark"] .intro,
+html[data-theme="dark"] .subtext,
+html[data-theme="dark"] .hint,
+html[data-theme="dark"] .description,
+html[data-theme="dark"] .state,
+html[data-theme="dark"] .links,
+html[data-theme="dark"] footer {
+  color: #bbc5d8 !important;
+}
+
+html[data-theme="dark"] .notice {
+  color: #f7e6a8 !important;
+  background-color: #39331f !important;
+}
+
+html[data-theme="dark"] .error {
+  color: #ffc2c8 !important;
+  background-color: #452531 !important;
+}
+
+html[data-theme="dark"] .success {
+  color: #b6f0ca !important;
+}
+
+html[data-theme="dark"] .theme-toggle {
+  color: #f0edff !important;
+  background-color: #252e45 !important;
+  border-color: #545d78 !important;
+}

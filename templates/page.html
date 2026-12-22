@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Register – Face‑Gate (Module 6)</title>
+
+  <!-- Font Awesome (icons) -->
+  <link rel="stylesheet"
+        href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css"
+        crossorigin="anonymous">
+
+  <style>
+    /* -------------------------------------------------
+       colour palette (matches the other pages)
+       ------------------------------------------------- */
+    :root {
+      --bg:#fafafa;
+      --card:#ffffff;
+      --primary:#6c5ce7;
+      --primary-hover:#5a4ad9;
+      --text:#212529;
+      --error:#dc3545;
+      --success:#28a745;
+      --weak:#ff5f57;
+      --medium:#f0ad4e;
+      --strong:#28a745;
+    }
+    [data-theme="dark"] {
+      --bg:#121212;
+      --card:#1e1e1e;
+      --primary:#a45eff;
+      --primary-hover:#8f44e0;
+      --text:#e0e0e0;
+      --error:#ff5f57;
+      --success:#38a752;
+      --weak:#ff5f57;
+      --medium:#f0ad4e;
+      --strong:#38a752;
+    }
+
+    body {
+      font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      margin:0; padding:2rem; display:flex; justify-content:center; align-items:center; min-height:100vh;
+    }
+
+    .card { background:var(--card); padding:2.5rem; border-radius:12px; box-shadow:0 10px 30px rgba(0,0,0,.15); width:100%; max-width:380px; }
+    h2 { text-align:center; margin-bottom:1.5rem; color:var(--primary); }
+
+    input { width:100%; padding:.6rem 1rem; margin:.5rem 0; border:1px solid #ccc; border-radius:6; box-sizing:border-box; font-size:1rem; }
+    input:focus { outline:none; border-color:var(--primary); }
+
+    button { width:100%; padding:.6rem 1rem; margin-top:1rem; background:var(--primary); color:#fff; border:none; border-radius:6px; cursor:pointer; font-size:1rem; transition:background .2s; }
+    button:hover { background:var(--primary-hover); }
+
+    .error { color:var(--error); text-align:center; margin-top:.5rem; font-size:.85rem; }
+
+    /* ---- Strength meter ------------------------------------------------ */
+    .strength-bar { width:100%; height:.4rem; margin-top:.5rem; background:#e0e0e0; border-radius:2px; overflow:hidden; }
+    .strength-fill { height:100%; width:0%; transition:width .3s; }
+    .strength-fill.weak   { background:#ff5f57; }
+    .strength-fill.medium { background:#f0ad4e; }
+    .strength-fill.strong { background:#28a745; }
+
+    /* ---- HTML5 pattern & title for the password field ----------------- */
+    .pwd-field { position:relative; }
+    .pwd-field::after {
+      position:absolute; right:1rem; top:50%; transform:translateY(-50%);
+      font-size:.75rem; color:#666; white-space:nowrap;
+    }
+    /* Browser‑generated “suggestions” button (Chrome/Edge) */
+    input#pwd { autocomplete:new-password; }
+
+    /* -------------------------------------------------
+       Theme toggle (same safe guard as other pages)
+       ------------------------------------------------- */
+    #themeToggle {
+      position:absolute; top:10px; right:10px; background:none; border:none; font-size:1.2rem; cursor:pointer;
+    }
+  </style>
+</head>
+<body>
+
+  <button id="themeToggle" aria-label="Toggle light/dark mode">🌓</button>
+
+  <div class="card">
+    <h2><i class="fas fa-user-plus"></i> Register</h2>
+    <form id="regForm">
+      <input type="text" name="name" placeholder="Full Name" required>
+      <input type="email" name="email" placeholder="Email" required>
+
+      <!-- -------------------------------------------------
+           Password field with:
+           • autocomplete="new-password"  → browser shows its strong‑password UI
+           • pattern="..."                 → browser built‑in validation
+           • title                         → tooltip explaining the rules
+           ------------------------------------------------- -->
+      <div class="pwd-field">
+        <input type="password" name="password" id="pwd"
+               placeholder="Password"
+               required
+               pattern="(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*]).{8,}"
+               title="Password must be at least 8 characters long and contain "
+                     "at least one uppercase letter, one lowercase letter, "
+                     "one digit, and one special character (e.g. !@#$%^&*).">
+      </div>
+
+      <div class="strength-bar"><div class="strength-fill" id="strengthFill"></div></div>
+
+      <button type="submit"><i class="fas fa-check-circle"></i> Create Account</button>
+    </form>
+    <p class="error" id="err"></p>
+
+    <p style="margin-top:1rem; font-size:.9em; text-align:center;">
+      Put photos of this person in <b>my_faces/Name/</b> (jpg/png, 5‑10 pics).<br>
+      The system will compute their eigen‑coefficients automatically.
+    </p>
+  </div>
+
+<script>
+  // -------------------------------------------------
+  // 1️⃣ Client‑side strength meter (optional but nice UX)
+  // -------------------------------------------------
+  const pwdInput = document.getElementById('pwd');
+  const strengthFill = document.getElementById('strengthFill');
+
+  function evaluateStrength(pw) {
+    let score = 0;
+    if (pw.length >= 8) score++;
+    if (pw.match(/[a-z]/)) score++;
+    if (pw.match(/[A-Z]/)) score++;
+    if (pw.match(/[0-9]/)) score++;
+    if (pw.match(/[^A-Za-z0-9]/)) score++;   // special char
+
+    const percent = (score / 5) * 100;
+    strengthFill.style.width = percent + '%';
+
+    if (percent <= 40) {
+      strengthFill.className = 'strength-fill weak';
+    } else if (percent <= 80) {
+      strengthFill.className = 'strength-fill medium';
+    } else {
+      strengthFill.className = 'strength-fill strong';
+    }
+    return percent;
+  }
+
+  pwdInput.addEventListener('input', () => evaluateStrength(pwdInput.value));
+
+  // -------------------------------------------------
+  // 2️⃣ Form submission – shows server errors, resets meter on failure
+  // -------------------------------------------------
+  document.getElementById('regForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const form = new FormData(e.target);
+    const r = await fetch('/register', {method:'POST', body:form});
+    const j = await r.json();
+    document.getElementById('err').innerText = j.msg || '';
+
+    if (j.status === 'registered') {
+      alert('Account created! Please log in.');
+      // optionally auto‑login or redirect:
+      // window.location.href = '/login';
+    } else {
+      // keep the meter visible – reset to neutral state
+      strengthFill.className = 'strength-fill';
+      strengthFill.style.width = '0%';
+    }
+  });
+
+  // -------------------------------------------------
+  // 3️⃣ Safe localStorage (sandbox guard – same as other pages)
+  // -------------------------------------------------
+  (function () {
+    const html = document.documentElement;
+    let theme;
+    try { theme = localStorage.getItem('theme'); } catch (e) {}
+    html.dataset.theme = theme || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    try { localStorage.setItem('theme', html.dataset.theme); } catch (e) {}
+  })();
+</script>
+</body>
+</html>

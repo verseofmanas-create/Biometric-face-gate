@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Attendance Dashboard</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
+  <script defer src="{{ url_for('static', filename='theme.js') }}"></script>
+  <style>
+    body { max-width: 900px; margin: 40px auto; padding: 20px; font-family: system-ui, sans-serif; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 10px; border-bottom: 1px solid #d8dce7; text-align: left; }
+    .bar-track { width: min(100%, 360px); height: 12px; overflow: hidden; border-radius: 999px; background: #e5e7eb; }
+    .bar { height: 100%; background: #6254d9; }
+  </style>
+</head>
+<body>
+  <button class="theme-toggle" type="button" data-theme-toggle>Dark mode</button>
+  <h1>Attendance Dashboard</h1>
+  <p><a href="{{ url_for('admin') }}">Users</a> | <a href="{{ url_for('admin_training') }}">Training</a> | <a href="{{ url_for('export_attendance_csv') }}">Export CSV</a></p>
+  <table>
+    <thead><tr><th>Student</th><th>Present records</th><th>Total records</th><th>Rate</th></tr></thead>
+    <tbody>
+      {% for name, stats in data.items() %}
+        <tr>
+          <td>{{ name }}</td>
+          <td>{{ stats.present }}</td>
+          <td>{{ stats.total }}</td>
+          <td>
+            <div class="bar-track" role="img" aria-label="{{ '%.1f'|format(stats.rate) }} percent">
+              <div class="bar" style="width: {{ stats.rate }}%"></div>
+            </div>
+            {{ "%.1f"|format(stats.rate) }}%
+          </td>
+        </tr>
+      {% else %}
+        <tr><td colspan="4">No attendance records yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</body>
+</html>

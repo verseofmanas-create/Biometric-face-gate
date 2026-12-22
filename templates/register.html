@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Create Face Gate Account</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
+  <script defer src="{{ url_for('static', filename='theme.js') }}"></script>
+  <style>
+    :root {
+      color-scheme: light;
+      font: 16px/1.5 system-ui, sans-serif;
+      color: #172033;
+      background: #f3f5fb;
+    }
+    * { box-sizing: border-box; }
+    body {
+      min-height: 100vh;
+      margin: 0;
+      padding: 72px 24px 24px;
+      display: grid;
+      place-items: center;
+      background: radial-gradient(circle at top left, #e8e4ff, transparent 38%), #f3f5fb;
+    }
+    main {
+      width: min(100%, 460px);
+      padding: 36px;
+      border: 1px solid #e1e5ef;
+      border-radius: 18px;
+      background: #fff;
+      box-shadow: 0 18px 55px rgba(34, 43, 74, .12);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      margin: 0 0 22px;
+      color: #6254d9;
+      font-size: .82rem;
+      font-weight: 800;
+      letter-spacing: .08em;
+    }
+    .brand::before {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #6254d9, #bd63ed);
+      box-shadow: 0 0 0 4px #eeeaff;
+      content: "";
+    }
+    h1 { margin: 0; font-size: 1.8rem; line-height: 1.2; }
+    .intro { margin: 10px 0 24px; color: #596579; }
+    form { display: grid; gap: 10px; }
+    label { margin-top: 6px; font-weight: 600; }
+    input, button { width: 100%; min-height: 46px; padding: 10px 12px; border-radius: 9px; font: inherit; }
+    input { border: 1px solid #cbd2e0; color: inherit; background: #fff; }
+    input:focus { outline: 3px solid #dcd7ff; border-color: #6254d9; }
+    button {
+      margin-top: 10px;
+      border: 0;
+      color: #fff;
+      background: linear-gradient(100deg, #6254d9, #8454de);
+      font-weight: 700;
+      cursor: pointer;
+      transition: filter .2s, transform .2s;
+    }
+    button:hover { filter: brightness(.94); transform: translateY(-1px); }
+    button:focus-visible, a:focus-visible { outline: 3px solid #a69cff; outline-offset: 3px; }
+    #status { min-height: 1.5em; margin: 14px 0 0; font-size: .94rem; }
+    #status.error { color: #a32121; }
+    #status.success { color: #176b3a; }
+    .links { margin: 18px 0 0; text-align: center; }
+    a { color: #5144c1; font-weight: 600; }
+    .strength-bar { height: 6px; overflow: hidden; border-radius: 999px; background: #e5e7ee; }
+    .strength-fill { width: 0; height: 100%; transition: width .2s, background-color .2s; }
+    .strength-fill.weak { background: #e75562; }
+    .strength-fill.medium { background: #e7a63b; }
+    .strength-fill.strong { background: #32a66a; }
+    .strength-label { margin: 0; color: #69758a; font-size: .88rem; }
+    @media (max-width: 480px) { main { padding: 28px 22px; } }
+  </style>
+</head>
+<body>
+  <button class="theme-toggle" type="button" data-theme-toggle>Dark mode</button>
+  <main>
+    <p class="brand">BIOMETRIC FACE GATE</p>
+    <h1>Create your account</h1>
+    <p class="intro">Sign up to get started with secure face verification.</p>
+    <form id="register-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label for="name">Full name</label>
+      <input id="name" name="name" autocomplete="name" required>
+      <label for="email">Email</label>
+      <input id="email" name="email" type="email" autocomplete="email" required>
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="new-password"
+             pattern="(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}"
+             title="Use at least 8 characters with an uppercase letter, a lowercase letter, a digit, and a special character."
+             required>
+      <div class="strength-bar" aria-hidden="true"><div class="strength-fill" id="strength-fill"></div></div>
+      <p class="strength-label" id="strength-label" aria-live="polite">Use 8+ characters with upper- and lowercase letters, a number, and a symbol.</p>
+      <button type="submit">Create account</button>
+    </form>
+    <p id="status" aria-live="polite"></p>
+    <p class="links">Already have an account? <a href="{{ url_for('login') }}">Sign in</a></p>
+  </main>
+  <script>
+    const passwordInput = document.getElementById("password");
+    const strengthFill = document.getElementById("strength-fill");
+    const strengthLabel = document.getElementById("strength-label");
+    passwordInput.addEventListener("input", () => {
+      const password = passwordInput.value;
+      const checks = [
+        password.length >= 8,
+        /[A-Z]/.test(password),
+        /[a-z]/.test(password),
+        /\d/.test(password),
+        /[^A-Za-z0-9]/.test(password),
+      ];
+      const score = checks.filter(Boolean).length;
+      strengthFill.style.width = `${score * 20}%`;
+      strengthFill.className = `strength-fill ${score <= 2 ? "weak" : score <= 4 ? "medium" : "strong"}`;
+      strengthLabel.textContent = score === 5 ? "Strong password" : "Password strength: " + ["very weak", "weak", "weak", "fair", "good"][score];
+    });
+
+    document.getElementById("register-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const status = document.getElementById("status");
+      status.className = "";
+      try {
+        const response = await fetch("{{ url_for('register') }}", {
+          method: "POST",
+          body: new FormData(event.currentTarget)
+        });
+        const result = await response.json();
+        status.textContent = result.msg || "Registration failed.";
+        status.className = result.status === "registered" ? "success" : "error";
+        if (result.status === "registered") {
+          window.setTimeout(() => window.location.href = "{{ url_for('login') }}", 900);
+        }
+      } catch (error) {
+        status.textContent = "Could not reach the registration service. Please try again.";
+        status.className = "error";
+      }
+    });
+  </script>
+</body>
+</html>

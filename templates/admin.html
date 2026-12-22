@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Face Gate Admin</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
+  <script defer src="{{ url_for('static', filename='theme.js') }}"></script>
+  <style>
+    :root { font: 16px system-ui, sans-serif; color: #172033; background: #f3f5fb; }
+    body { max-width: 980px; margin: 64px auto 40px; padding: 20px; }
+    .nav { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+    .nav a { color: #5144c1; font-weight: 700; }
+    .panel { overflow-x: auto; padding: 20px; border: 1px solid #e1e5ef; border-radius: 16px; background: #fff; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 10px; border: 1px solid #d8dce7; text-align: left; }
+    form { display: inline; }
+    button { padding: 6px 10px; cursor: pointer; border: 0; border-radius: 6px; }
+    .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  </style>
+</head>
+<body>
+  <button class="theme-toggle" type="button" data-theme-toggle>Dark mode</button>
+  <h1>Admin Console</h1>
+  <nav class="nav">
+    <a href="{{ url_for('admin_attendance') }}">Attendance dashboard</a>
+    <a href="{{ url_for('admin_training') }}">Train Eigenface model</a>
+    <a href="{{ url_for('export_attendance_csv') }}">Export CSV</a>
+  </nav>
+  <div class="panel">
+  <table>
+    <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Database</th><th>Actions</th></tr></thead>
+    <tbody>
+    {% for user in users %}
+      <tr>
+        <td>{{ user.name }}</td>
+        <td>{{ user.email }}</td>
+        <td>{{ user.role }}</td>
+        <td>{{ user.user_db_path or "none" }}</td>
+        <td class="actions">
+          <form method="post" action="{{ url_for('reset_face', user_id=user.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Reset face</button>
+          </form>
+          <form method="post" action="{{ url_for('admin_delete', user_id=user.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Delete</button>
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</body>
+</html>

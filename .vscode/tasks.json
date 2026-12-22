@@ -1,0 +1,27 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Set up Face Gate",
+      "type": "shell",
+      "command": "if (!(Test-Path '.venv\\Scripts\\python.exe')) { python -m venv .venv }; .\\.venv\\Scripts\\python.exe -m pip install -r requirements.txt",
+      "problemMatcher": []
+    },
+    {
+      "label": "Train face model",
+      "type": "shell",
+      "command": ".\\.venv\\Scripts\\python.exe train.py",
+      "dependsOn": "Set up Face Gate",
+      "dependsOrder": "sequence",
+      "problemMatcher": []
+    },
+    {
+      "label": "Run Face Gate",
+      "type": "shell",
+      "command": ".\\.venv\\Scripts\\python.exe app.py",
+      "dependsOn": "Set up Face Gate",
+      "dependsOrder": "sequence",
+      "problemMatcher": []
+    }
+  ]
+}

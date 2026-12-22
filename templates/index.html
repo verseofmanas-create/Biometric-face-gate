@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Home - Biometric Face Gate</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
+  <script defer src="{{ url_for('static', filename='theme.js') }}"></script>
+  <style>
+    :root {
+      color-scheme: light;
+      font: 16px/1.5 system-ui, sans-serif;
+      color: #172033;
+      background: #f3f5fb;
+    }
+    * { box-sizing: border-box; }
+    body {
+      min-height: 100vh;
+      margin: 0;
+      padding: 24px;
+      background: radial-gradient(circle at top left, #e8e4ff, transparent 38%), #f3f5fb;
+    }
+    main { width: min(100%, 760px); margin: 8vh auto; }
+    header, .biometric-card, footer {
+      border: 1px solid #e1e5ef;
+      border-radius: 18px;
+      background: #fff;
+      box-shadow: 0 18px 55px rgba(34, 43, 74, .1);
+    }
+    header { padding: 32px; }
+    .brand { margin: 0 0 14px; color: #6254d9; font-size: .82rem; font-weight: 800; letter-spacing: .08em; }
+    h1 { margin: 0; font-size: clamp(1.7rem, 4vw, 2.2rem); line-height: 1.2; }
+    .subtext { margin: 8px 0 0; color: #596579; }
+    .biometric-card { margin-top: 20px; padding: 28px 32px; }
+    .card-heading { display: flex; align-items: center; gap: 16px; }
+    .icon {
+      display: grid;
+      width: 52px;
+      height: 52px;
+      flex: 0 0 52px;
+      place-items: center;
+      border-radius: 15px;
+      color: #6254d9;
+      background: linear-gradient(135deg, #eeeaff, #f8eaff);
+      font-size: 1.5rem;
+      font-weight: 800;
+    }
+    h2 { margin: 0; font-size: 1.25rem; }
+    .state { margin: 4px 0 0; color: #69758a; }
+    .state strong { color: #a45b08; }
+    .state.verified strong { color: #176b3a; }
+    .description { margin: 20px 0; color: #596579; }
+    .notice {
+      margin: 18px 0 0;
+      padding: 11px 13px;
+      border-radius: 9px;
+      color: #58440b;
+      background: #fff8df;
+      font-size: .9rem;
+    }
+    .button, button {
+      display: inline-flex;
+      min-height: 44px;
+      align-items: center;
+      justify-content: center;
+      padding: 10px 16px;
+      border: 0;
+      border-radius: 9px;
+      color: #fff;
+      background: linear-gradient(100deg, #6254d9, #8454de);
+      font: inherit;
+      font-weight: 700;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .button:hover, button:hover { filter: brightness(.94); }
+    footer { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-top: 20px; padding: 16px 22px; color: #596579; }
+    footer form { margin: 0; }
+    footer button { min-height: 38px; padding: 7px 13px; background: #f0efff; color: #5144c1; }
+    a:focus-visible, button:focus-visible { outline: 3px solid #a69cff; outline-offset: 3px; }
+    @media (max-width: 520px) {
+      body { padding: 16px; }
+      main { margin: 4vh auto; }
+      header, .biometric-card { padding: 24px 20px; }
+      footer { align-items: flex-start; flex-direction: column; }
+    }
+  </style>
+</head>
+<body>
+  <button class="theme-toggle" type="button" data-theme-toggle>Dark mode</button>
+  <main>
+    <header>
+      <p class="brand">BIOMETRIC FACE GATE</p>
+      <h1>Welcome, {{ name }}.</h1>
+      <p class="subtext">Your account security at a glance.</p>
+    </header>
+
+    <section class="biometric-card" aria-labelledby="biometric-title">
+      <div class="card-heading">
+        <span class="icon" aria-hidden="true">F</span>
+        <div>
+          <h2 id="biometric-title">Face biometric</h2>
+          <p class="state {{ 'verified' if face_verified else '' }}">
+            Status: <strong>{{ "Verified" if face_verified else "Not verified" }}</strong>
+          </p>
+        </div>
+      </div>
+      {% if face_verified %}
+        <p class="description">Face verification is enabled for {{ email }}.</p>
+        <p class="description">Attendance records today: <strong>{{ attendance_today }}</strong></p>
+      {% else %}
+        <p class="description">Complete face verification to continue to the protected area.</p>
+        <a class="button" href="{{ url_for('verify_face') }}">Continue to face verification</a>
+      {% endif %}
+      <p class="notice">Demo mode: verify the face-matching behavior before relying on this for secure access.</p>
+    </section>
+
+    <footer>
+      <span>Signed in as {{ email }}</span>
+      {% if role == "admin" %}
+        <a class="button" href="{{ url_for('admin') }}">Open admin</a>
+        <a class="button" href="{{ url_for('admin_training') }}">Train face model</a>
+      {% endif %}
+      <form method="post" action="{{ url_for('logout') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit">Sign out</button>
+      </form>
+    </footer>
+  </main>
+</body>
+</html>

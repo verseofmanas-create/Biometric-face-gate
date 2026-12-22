@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.py[cod]
+.env
+instance/
+my_faces/
+*.db
+*.db-*
+users.json
+eigenface_model.npz

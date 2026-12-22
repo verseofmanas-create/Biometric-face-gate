@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: biometric-face-gate
+    runtime: python
+    buildCommand: pip install -r requirements.txt && pip install gunicorn
+    startCommand: "gunicorn --bind 0.0.0.0:$PORT app:app"
+    healthCheckPath: /login
+    envVars:
+      - key: FACE_GATE_ENV
+        value: production
+      - key: FACE_GATE_DATA_DIR
+        value: /var/data
+      - key: FACE_GATE_MODEL_FILE
+        value: /var/data/eigenface_model.npz
+      - key: FACE_GATE_SECRET
+        generateValue: true
+      - key: FACE_TEMPLATE_KEY
+        sync: false
+    disk:
+      name: face-gate-data
+      mountPath: /var/data
+      sizeGB: 1

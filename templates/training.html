@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Train Eigenface Model</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
+  <script defer src="{{ url_for('static', filename='theme.js') }}"></script>
+  <style>
+    :root { font: 16px system-ui, sans-serif; color: #172033; background: #f3f5fb; }
+    * { box-sizing: border-box; }
+    body { min-height: 100vh; margin: 0; padding: 64px 20px 24px; }
+    main { width: min(100%, 860px); margin: auto; }
+    .panel { margin-bottom: 20px; padding: 24px; border: 1px solid #e1e5ef; border-radius: 16px; background: #fff; }
+    h1, h2 { margin-top: 0; }
+    .nav { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+    .nav a { color: #5144c1; font-weight: 700; }
+    form { display: grid; gap: 12px; }
+    label { font-weight: 700; }
+    input, button { width: 100%; min-height: 44px; padding: 10px 12px; border-radius: 8px; font: inherit; }
+    input { border: 1px solid #cbd2e0; background: #fff; }
+    button { border: 0; color: #fff; background: #6254d9; font-weight: 700; cursor: pointer; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .message { padding: 12px; border-radius: 8px; background: #ecfdf3; color: #176b3a; }
+    .error { padding: 12px; border-radius: 8px; background: #fff0f1; color: #a32121; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 10px; border-bottom: 1px solid #e1e5ef; text-align: left; }
+    @media (max-width: 600px) { .grid { grid-template-columns: 1fr; } body { padding-top: 58px; } }
+  </style>
+</head>
+<body>
+  <button class="theme-toggle" type="button" data-theme-toggle>Dark mode</button>
+  <main>
+    <nav class="nav">
+      <a href="{{ url_for('admin') }}">Users</a>
+      <a href="{{ url_for('admin_attendance') }}">Attendance</a>
+      <a href="{{ url_for('export_attendance_csv') }}">Export CSV</a>
+      <a href="{{ url_for('index') }}">Student dashboard</a>
+    </nav>
+
+    <h1>Eigenface Training</h1>
+
+    {% if message %}<p class="message">{{ message }}</p>{% endif %}
+    {% if error %}<p class="error">{{ error }}</p>{% endif %}
+
+    <section class="panel">
+      <h2>Model status</h2>
+      <p>Model file: <strong>{{ "Available" if model_exists else "Not trained" }}</strong></p>
+      <p>Current similarity threshold: <strong>{{ "%.2f"|format(threshold) }}</strong></p>
+    </section>
+
+    <section class="panel">
+      <h2>Add training images</h2>
+      <form method="post" enctype="multipart/form-data">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <p>Use photos with one centered face: this demo resizes the full image and does not detect or crop faces. Training photos remain in the local <code>my_faces/</code> folder until deleted. Upload only images you have permission to use, and remove source photos when training is complete.</p>
+        <label for="label">Student name or email label</label>
+        <input id="label" name="label" placeholder="ana@school.edu" required>
+
+        <label for="images">Face images</label>
+        <input id="images" name="images" type="file" accept=".jpg,.jpeg,.png,.bmp,image/*" multiple>
+
+        <div class="grid">
+          <div>
+            <label for="components">Eigenface components</label>
+            <input id="components" name="components" type="number" min="1" value="15">
+          </div>
+          <div>
+            <label for="threshold">Similarity threshold</label>
+            <input id="threshold" name="threshold" type="number" min="0" max="1" step="0.01" value="0.80">
+          </div>
+        </div>
+        <button type="submit">Upload and retrain model</button>
+      </form>
+    </section>
+
+    <section class="panel">
+      <h2>Training folders</h2>
+      {% if folders %}
+        <table>
+          <thead><tr><th>Label</th><th>Images</th></tr></thead>
+          <tbody>
+            {% for folder in folders %}
+              <tr><td>{{ folder.label }}</td><td>{{ folder.image_count }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      {% else %}
+        <p>No training folders yet. Upload images to create the first one.</p>
+      {% endif %}
+    </section>
+  </main>
+</body>
+</html>

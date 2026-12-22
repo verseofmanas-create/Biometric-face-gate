@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Sign in - Biometric Face Gate</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
+  <script defer src="{{ url_for('static', filename='theme.js') }}"></script>
+  <style>
+    :root {
+      font: 16px/1.5 system-ui, sans-serif;
+      color: #172033;
+      background: #f3f5fb;
+    }
+    * { box-sizing: border-box; }
+    body {
+      min-height: 100vh;
+      margin: 0;
+      padding: 72px 24px 24px;
+      display: grid;
+      place-items: center;
+      background: radial-gradient(circle at top left, #e8e4ff, transparent 38%), #f3f5fb;
+    }
+    main {
+      width: min(100%, 460px);
+      padding: 34px;
+      border: 1px solid #e1e5ef;
+      border-radius: 18px;
+      background: #fff;
+      box-shadow: 0 18px 55px rgba(34, 43, 74, .12);
+    }
+    .brand { margin: 0 0 18px; color: #6254d9; font-size: .82rem; font-weight: 800; letter-spacing: .08em; }
+    h1 { margin: 0; font-size: 1.8rem; line-height: 1.2; }
+    .intro { margin: 10px 0 22px; color: #596579; }
+    .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-bottom: 22px; padding: 5px; border-radius: 11px; background: #f0efff; }
+    .tab {
+      min-height: 42px;
+      border: 0;
+      border-radius: 8px;
+      color: #6254d9;
+      background: transparent;
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .tab[aria-selected="true"] { color: #fff; background: linear-gradient(100deg, #6254d9, #8454de); box-shadow: 0 3px 9px rgba(70, 56, 170, .2); }
+    form { display: grid; gap: 10px; }
+    label { margin-top: 6px; font-weight: 600; }
+    input { width: 100%; min-height: 46px; padding: 10px 12px; border: 1px solid #cbd2e0; border-radius: 9px; color: inherit; background: #fff; font: inherit; }
+    input:focus { outline: 3px solid #dcd7ff; border-color: #6254d9; }
+    .submit-button {
+      min-height: 46px;
+      margin-top: 10px;
+      padding: 10px 14px;
+      border: 0;
+      border-radius: 9px;
+      color: #fff;
+      background: linear-gradient(100deg, #6254d9, #8454de);
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .submit-button:hover { filter: brightness(.94); }
+    button:focus-visible, a:focus-visible { outline: 3px solid #a69cff; outline-offset: 3px; }
+    .form-message { min-height: 1.5em; margin: 14px 0 0; }
+    .form-message.error, .flash.error { color: #a32121; }
+    .form-message.success { color: #176b3a; }
+    .flash { margin: 0 0 14px; padding: 10px 12px; border-radius: 8px; background: #fff0f1; }
+    .strength-label { margin: 4px 0 0; color: #69758a; font-size: .88rem; }
+    .strength-bar { height: 6px; overflow: hidden; border-radius: 999px; background: #e5e7ee; }
+    .strength-fill { width: 0; height: 100%; transition: width .2s, background-color .2s; }
+    .strength-fill.weak { background: #e75562; }
+    .strength-fill.medium { background: #e7a63b; }
+    .strength-fill.strong { background: #32a66a; }
+    .footnote { margin: 20px 0 0; color: #69758a; font-size: .9rem; text-align: center; }
+    a { color: #5144c1; font-weight: 600; }
+    [hidden] { display: none !important; }
+    @media (max-width: 480px) { main { padding: 27px 21px; } }
+  </style>
+</head>
+<body>
+  <button class="theme-toggle" type="button" data-theme-toggle>Dark mode</button>
+  <main>
+    <p class="brand">BIOMETRIC FACE GATE</p>
+    <h1>Welcome</h1>
+    <p class="intro">Sign in or create an account to continue.</p>
+
+    <div class="tabs" role="tablist" aria-label="Account options">
+      <button class="tab" id="login-tab" type="button" role="tab" aria-selected="true" aria-controls="login-panel">Sign in</button>
+      <button class="tab" id="signup-tab" type="button" role="tab" aria-selected="false" aria-controls="signup-panel" tabindex="-1">Sign up</button>
+    </div>
+
+    <section id="login-panel" role="tabpanel" aria-labelledby="login-tab">
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% for category, message in messages %}
+          <p class="flash {{ category }}" role="alert">{{ message }}</p>
+        {% endfor %}
+      {% endwith %}
+      <form method="post" action="{{ url_for('login') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label for="login-username">Username or email</label>
+        <input id="login-username" name="username" autocomplete="username" required autofocus>
+        <label for="login-password">Password</label>
+        <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+        <button class="submit-button" type="submit">Sign in</button>
+      </form>
+      <p class="form-message" id="login-message" aria-live="polite"></p>
+    </section>
+
+    <section id="signup-panel" role="tabpanel" aria-labelledby="signup-tab" hidden>
+      <form id="signup-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label for="signup-name">Full name</label>
+        <input id="signup-name" name="name" autocomplete="name" required>
+        <label for="signup-email">Email</label>
+        <input id="signup-email" name="email" type="email" autocomplete="email" required>
+        <label for="signup-password">Create password</label>
+        <input id="signup-password" name="password" type="password" autocomplete="new-password"
+               pattern="(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}"
+               title="Use at least 8 characters with an uppercase letter, a lowercase letter, a digit, and a special character."
+               required>
+        <div class="strength-bar" aria-hidden="true"><div class="strength-fill" id="strength-fill"></div></div>
+        <p class="strength-label" id="strength-label" aria-live="polite">Use 8+ characters with upper- and lowercase letters, a number, and a symbol.</p>
+        <button class="submit-button" type="submit">Create account</button>
+      </form>
+      <p class="form-message" id="signup-message" aria-live="polite"></p>
+    </section>
+
+    <p class="footnote">Face verification is required after signing in.</p>
+  </main>
+  <script>
+    const loginTab = document.getElementById("login-tab");
+    const signupTab = document.getElementById("signup-tab");
+    const loginPanel = document.getElementById("login-panel");
+    const signupPanel = document.getElementById("signup-panel");
+
+    function selectTab(tabName) {
+      const showSignup = tabName === "signup";
+      loginPanel.hidden = showSignup;
+      signupPanel.hidden = !showSignup;
+      loginTab.setAttribute("aria-selected", String(!showSignup));
+      signupTab.setAttribute("aria-selected", String(showSignup));
+      loginTab.tabIndex = showSignup ? -1 : 0;
+      signupTab.tabIndex = showSignup ? 0 : -1;
+    }
+
+    loginTab.addEventListener("click", () => selectTab("login"));
+    signupTab.addEventListener("click", () => selectTab("signup"));
+
+    const passwordInput = document.getElementById("signup-password");
+    const strengthFill = document.getElementById("strength-fill");
+    const strengthLabel = document.getElementById("strength-label");
+    passwordInput.addEventListener("input", () => {
+      const password = passwordInput.value;
+      const checks = [
+        password.length >= 8,
+        /[A-Z]/.test(password),
+        /[a-z]/.test(password),
+        /\d/.test(password),
+        /[^A-Za-z0-9]/.test(password),
+      ];
+      const score = checks.filter(Boolean).length;
+      strengthFill.style.width = `${score * 20}%`;
+      strengthFill.className = `strength-fill ${score <= 2 ? "weak" : score <= 4 ? "medium" : "strong"}`;
+      strengthLabel.textContent = score === 5 ? "Strong password" : "Password strength: " + ["very weak", "weak", "weak", "fair", "good"][score];
+    });
+
+    document.getElementById("signup-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const status = document.getElementById("signup-message");
+      status.className = "form-message";
+      status.textContent = "Creating account...";
+      try {
+        const response = await fetch("{{ url_for('register') }}", {
+          method: "POST",
+          body: new FormData(form)
+        });
+        const result = await response.json();
+        if (result.status === "registered") {
+          document.getElementById("login-username").value = document.getElementById("signup-email").value;
+          form.reset();
+          strengthFill.style.width = "0";
+          strengthFill.className = "strength-fill";
+          strengthLabel.textContent = "Use 8+ characters with upper- and lowercase letters, a number, and a symbol.";
+          status.textContent = "";
+          const loginMessage = document.getElementById("login-message");
+          loginMessage.className = "form-message success";
+          loginMessage.textContent = result.msg || "Account created. Sign in to continue.";
+          selectTab("login");
+        } else {
+          status.className = "form-message error";
+          status.textContent = result.msg || "Could not create the account.";
+        }
+      } catch (error) {
+        status.className = "form-message error";
+        status.textContent = "Could not reach the registration service. Please try again.";
+      }
+    });
+  </script>
+</body>
+</html>
