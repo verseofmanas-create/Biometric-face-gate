@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>Attendance Dashboard</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
   <script defer src="{{ url_for('static', filename='theme.js') }}"></script>
   <style>
     body { max-width: 900px; margin: 40px auto; padding: 20px; font-family: system-ui, sans-serif; }
@@ -14,10 +13,13 @@
     .bar-track { width: min(100%, 360px); height: 12px; overflow: hidden; border-radius: 999px; background: #e5e7eb; }
     .bar { height: 100%; background: #6254d9; }
   </style>
+  <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
 </head>
-<body>
+<body class="admin-page">
   <button class="theme-toggle" type="button" data-theme-toggle>Dark mode</button>
-  <h1>Attendance Dashboard</h1>
+  <p class="brand">FACE GATE / REPORTS</p>
+  <h1>Attendance overview</h1>
+  <p class="subtext">A quick view of recorded student attendance.</p>
   <p><a href="{{ url_for('admin') }}">Users</a> | <a href="{{ url_for('admin_training') }}">Training</a> | <a href="{{ url_for('export_attendance_csv') }}">Export CSV</a></p>
   <table>
     <thead><tr><th>Student</th><th>Present records</th><th>Total records</th><th>Rate</th></tr></thead>

@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>Face Gate Admin</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
   <script defer src="{{ url_for('static', filename='theme.js') }}"></script>
   <style>
     :root { font: 16px system-ui, sans-serif; color: #172033; background: #f3f5fb; }
@@ -19,10 +18,13 @@
     button { padding: 6px 10px; cursor: pointer; border: 0; border-radius: 6px; }
     .actions { display: flex; gap: 6px; flex-wrap: wrap; }
   </style>
+  <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
 </head>
-<body>
+<body class="admin-page">
   <button class="theme-toggle" type="button" data-theme-toggle>Dark mode</button>
-  <h1>Admin Console</h1>
+  <p class="brand">FACE GATE / ADMIN</p>
+  <h1>Student directory</h1>
+  <p class="subtext">Manage enrollment, attendance, and model operations.</p>
   <nav class="nav">
     <a href="{{ url_for('admin_attendance') }}">Attendance dashboard</a>
     <a href="{{ url_for('admin_training') }}">Train Eigenface model</a>

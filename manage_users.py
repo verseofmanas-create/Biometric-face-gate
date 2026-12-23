@@ -1,5 +1,6 @@
 import argparse
 
+from data_protection import email_lookup_hash
 from models import User, get_main_session, init_db
 
 
@@ -12,7 +13,9 @@ def main():
     init_db()
     db_session = get_main_session()
     try:
-        user = db_session.query(User).filter_by(email=args.email.strip().lower()).first()
+        user = db_session.query(User).filter_by(
+            email_lookup_hash=email_lookup_hash(args.email.strip().lower())
+        ).first()
         if not user:
             parser.error(f"No account exists for {args.email}.")
         user.role = "admin" if args.action == "promote-admin" else "student"

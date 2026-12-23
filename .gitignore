@@ -4,6 +4,7 @@ __pycache__/
 .env
 instance/
 my_faces/
+students_facial data/
 *.db
 *.db-*
 users.json

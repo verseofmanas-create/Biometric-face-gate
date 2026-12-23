@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>Train Eigenface Model</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
   <script defer src="{{ url_for('static', filename='theme.js') }}"></script>
   <style>
     :root { font: 16px system-ui, sans-serif; color: #172033; background: #f3f5fb; }
@@ -28,8 +27,9 @@
     th, td { padding: 10px; border-bottom: 1px solid #e1e5ef; text-align: left; }
     @media (max-width: 600px) { .grid { grid-template-columns: 1fr; } body { padding-top: 58px; } }
   </style>
+  <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
 </head>
-<body>
+<body class="admin-page">
   <button class="theme-toggle" type="button" data-theme-toggle>Dark mode</button>
   <main>
     <nav class="nav">
@@ -39,7 +39,9 @@
       <a href="{{ url_for('index') }}">Student dashboard</a>
     </nav>
 
-    <h1>Eigenface Training</h1>
+    <p class="brand">FACE GATE / MODEL LAB</p>
+    <h1>Training workspace</h1>
+    <p class="subtext">Manage the shared projection model using consented training images. New student signups do not retrain the shared model.</p>
 
     {% if message %}<p class="message">{{ message }}</p>{% endif %}
     {% if error %}<p class="error">{{ error }}</p>{% endif %}
@@ -47,16 +49,16 @@
     <section class="panel">
       <h2>Model status</h2>
       <p>Model file: <strong>{{ "Available" if model_exists else "Not trained" }}</strong></p>
-      <p>Current similarity threshold: <strong>{{ "%.2f"|format(threshold) }}</strong></p>
+      <p>Current similarity threshold: <strong>{{ "%.2f"|format(threshold) if threshold is not none else "Not set (default 0.80)" }}</strong></p>
     </section>
 
     <section class="panel">
       <h2>Add training images</h2>
       <form method="post" enctype="multipart/form-data">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <p>Use photos with one centered face: this demo resizes the full image and does not detect or crop faces. Training photos remain in the local <code>my_faces/</code> folder until deleted. Upload only images you have permission to use, and remove source photos when training is complete.</p>
-        <label for="label">Student name or email label</label>
-        <input id="label" name="label" placeholder="ana@school.edu" required>
+        <p>Use photos with one centered face: this demo resizes the full image and does not detect or crop faces. Training and enrollment photos are encrypted in the local <code>students_facial data/</code> folder until deleted. Retraining changes the shared projection and requires existing students to enroll again. Upload only images you have permission to use.</p>
+        <label for="label">Non-identifying reference ID</label>
+        <input id="label" name="label" placeholder="member-01" pattern="[A-Za-z0-9_-]{1,60}" required>
 
         <label for="images">Face images</label>
         <input id="images" name="images" type="file" accept=".jpg,.jpeg,.png,.bmp,image/*" multiple>

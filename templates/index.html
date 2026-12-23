@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>Home - Biometric Face Gate</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
   <script defer src="{{ url_for('static', filename='theme.js') }}"></script>
   <style>
     :root {
@@ -86,8 +85,10 @@
       footer { align-items: flex-start; flex-direction: column; }
     }
   </style>
+  <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='math-guide.css') }}">
 </head>
-<body>
+<body class="home-page">
   <button class="theme-toggle" type="button" data-theme-toggle>Dark mode</button>
   <main>
     <header>
@@ -116,8 +117,11 @@
       <p class="notice">Demo mode: verify the face-matching behavior before relying on this for secure access.</p>
     </section>
 
+    {% include "_math_guide.html" %}
+
     <footer>
       <span>Signed in as {{ email }}</span>
+      <a class="button" href="{{ url_for('change_password') }}">Change password</a>
       {% if role == "admin" %}
         <a class="button" href="{{ url_for('admin') }}">Open admin</a>
         <a class="button" href="{{ url_for('admin_training') }}">Train face model</a>
@@ -128,5 +132,6 @@
       </form>
     </footer>
   </main>
+  <script defer src="{{ url_for('static', filename='math-guide.js') }}"></script>
 </body>
 </html>

@@ -1,20 +1,34 @@
 import base64
 import csv
 import datetime
+from email.message import EmailMessage
+import hashlib
 import hmac
 import io
 import json
 import os
 import re
 import secrets
+import smtplib
+import shutil
+import ssl
+import tempfile
 import zipfile
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import cv2
 import numpy as np
 from PIL import Image, UnidentifiedImageError
 from cryptography.fernet import Fernet, InvalidToken
-from sqlalchemy import func
+from data_protection import (
+    email_lookup_hash,
+    encrypt_face_photo,
+    name_lookup_hash,
+    roll_number_lookup_hash,
+)
+from sqlalchemy import or_
+from sqlalchemy.exc import SQLAlchemyError
 from flask import (
     Flask,
     abort,
@@ -29,10 +43,12 @@ from flask import (
 )
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from models import (
     Attendance,
     DATA_DIR,
+    FACIAL_DATA_DIR,
     User,
     UserDb,
     close_user_session,
@@ -54,7 +70,10 @@ app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=is_production,
+    TEMPLATES_AUTO_RELOAD=not is_production,
 )
+if is_production:
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
 BASE_DIR = Path(__file__).resolve().parent
 MODEL_FILE = Path(
@@ -156,6 +175,7 @@ def inject_csrf_token():
 
 @app.before_request
 def protect_state_changes():
+    session.pop("username", None)
     if request.method not in {"POST", "PUT", "PATCH", "DELETE"}:
         return None
     expected = session.get("_csrf_token", "")
@@ -215,14 +235,13 @@ def require_admin():
 
 def get_authenticated_user():
     user_id = session.get("user_id")
-    email = session.get("username")
-    if user_id is None or not email:
+    if user_id is None:
         return None
 
     main_session = get_main_session()
     try:
         user = main_session.query(User).filter_by(id=user_id).first()
-        if user and user.email == email:
+        if user:
             return user
     finally:
         main_session.close()
@@ -265,6 +284,54 @@ def decode_image(image_b64=None, uploaded=None):
         return cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
     except cv2.error:
         return None
+
+
+def student_face_directory(user_id):
+    return FACIAL_DATA_DIR / f"student_{user_id}"
+
+
+def save_student_face_photos(user_id, photo_payloads):
+    if not photo_payloads:
+        raise ValueError("No enrollment photos were provided.")
+
+    FACIAL_DATA_DIR.mkdir(parents=True, exist_ok=True)
+    target_directory = student_face_directory(user_id)
+    if target_directory.is_symlink():
+        raise RuntimeError("The student's face-data path is not a safe directory.")
+    if target_directory.exists():
+        raise RuntimeError("The student's face-data folder already exists.")
+
+    with tempfile.TemporaryDirectory(
+        prefix=f".student_{user_id}-",
+        dir=FACIAL_DATA_DIR,
+    ) as temporary_directory:
+        staging_directory = Path(temporary_directory)
+        for index, payload in enumerate(photo_payloads, start=1):
+            image = decode_image(uploaded=io.BytesIO(payload))
+            if image is None:
+                raise ValueError("An enrollment photo could not be decoded.")
+            encoded_ok, encoded_image = cv2.imencode(
+                ".jpg",
+                image,
+                [cv2.IMWRITE_JPEG_QUALITY, 90],
+            )
+            if not encoded_ok:
+                raise RuntimeError("An enrollment photo could not be saved.")
+            (staging_directory / f"enrollment_{index}.jpg.enc").write_bytes(
+                encrypt_face_photo(encoded_image.tobytes())
+            )
+
+        if target_directory.exists() or target_directory.is_symlink():
+            raise RuntimeError("The student's face-data path already exists.")
+        os.rename(staging_directory, target_directory)
+
+
+def delete_student_face_photos(user_id):
+    directory = student_face_directory(user_id)
+    if directory.is_symlink() or directory.is_file():
+        directory.unlink()
+    elif directory.is_dir():
+        shutil.rmtree(directory)
 
 
 def load_face_model():
@@ -319,35 +386,98 @@ def register():
     if request.method == "GET":
         return render_template("register.html")
 
+    def registration_response(status, message, user_id=None):
+        if request.accept_mimetypes.accept_html > request.accept_mimetypes.accept_json:
+            if status == "registered":
+                session.clear()
+                session["user_id"] = user_id
+                session["role"] = "student"
+                session["face_verified"] = False
+                flash(message, "success")
+                return redirect(url_for("verify_face"))
+            category = "success" if status == "registered" else "error"
+            flash(message, category)
+            return redirect(url_for("register"))
+        return jsonify({"status": status, "msg": message}), (
+            400 if status == "error" else 200
+        )
+
     name = request.form.get("name", "").strip()
+    roll_number = request.form.get("roll_number", "").strip().upper()
+    branch_choice = request.form.get("branch", "").strip()
+    other_branch = request.form.get("other_branch", "").strip()
+    academic_year = request.form.get("academic_year", "").strip()
     email = request.form.get("email", "").strip().lower()
     password = request.form.get("password", "")
+    email_index = email_lookup_hash(email)
+    roll_index = roll_number_lookup_hash(roll_number)
+    allowed_branches = {
+        "AIAGAI",
+        "AIDE",
+        "AIML",
+        "CSE",
+        "CSE (Data Science)",
+        "Full Stack",
+        "QE",
+        "GAI",
+        "CSE (AI & ML)",
+        "IT",
+        "ECE",
+        "EEE",
+        "Mechanical",
+        "Civil",
+        "Other",
+    }
+    allowed_years = {"1st year", "2nd year", "3rd year", "4th year"}
 
-    if not name or not email or not password:
-        return jsonify({"status": "error", "msg": "All fields are required."})
+    if not all((name, roll_number, branch_choice, academic_year, email, password)):
+        return registration_response("error", "All fields are required.")
     if len(name) > 120 or len(email) > 120 or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
-        return jsonify({"status": "error", "msg": "Enter a valid name and email address."})
+        return registration_response("error", "Enter a valid name and email address.")
+    if not re.fullmatch(r"[A-Z0-9][A-Z0-9./_-]{0,49}", roll_number):
+        return registration_response(
+            "error",
+            "Enter a valid roll number using letters, numbers, dots, slashes, dashes, or underscores.",
+        )
+    if branch_choice not in allowed_branches or academic_year not in allowed_years:
+        return registration_response("error", "Choose a valid branch and year.")
+    branch = other_branch if branch_choice == "Other" and other_branch else branch_choice
+    if len(branch) > 80:
+        return registration_response("error", "Branch must be 80 characters or fewer.")
     if not is_password_strong(password):
-        return jsonify({
-            "status": "error",
-            "msg": (
-                "Password must be at least 8 characters and include uppercase, "
-                "lowercase, digit, and special characters."
-            ),
-        })
+        return registration_response(
+            "error",
+            "Password must be at least 8 characters and include uppercase, "
+            "lowercase, digit, and special characters.",
+        )
+    if request.form.get("biometric_consent") != "yes":
+        return registration_response(
+            "error",
+            "Consent is required before storing face photos for verification.",
+        )
 
     main_session = get_main_session()
     try:
-        if main_session.query(User).filter_by(email=email).first():
-            return jsonify({"status": "error", "msg": "Email already registered."})
+        if main_session.query(User).filter_by(email_lookup_hash=email_index).first():
+            return registration_response("error", "Email already registered.")
+        if main_session.query(User).filter_by(roll_number_lookup_hash=roll_index).first():
+            return registration_response("error", "Roll number already registered.")
 
+        consented_at = utcnow()
         user = User(
             name=name,
             email=email,
+            roll_number=roll_number,
+            branch=branch,
+            academic_year=academic_year,
+            name_lookup_hash=name_lookup_hash(name),
+            email_lookup_hash=email_index,
+            roll_number_lookup_hash=roll_index,
             password_hash=generate_password_hash(password),
             face_weights_json=None,
             face_verified=False,
             role="student",
+            biometric_consent_at=consented_at,
         )
         main_session.add(user)
         main_session.commit()
@@ -357,13 +487,38 @@ def register():
         user.user_db_path = user_db_path
         main_session.add(UserDb(user_id=user.id, db_path=user_db_path))
         main_session.commit()
+
+        user_session = get_user_session(user.id)
+        try:
+            user_session.add(User(
+                id=user.id,
+                name=name,
+                email=email,
+                roll_number=roll_number,
+                branch=branch,
+                academic_year=academic_year,
+                name_lookup_hash=name_lookup_hash(name),
+                email_lookup_hash=email_index,
+                roll_number_lookup_hash=roll_index,
+                password_hash="",
+                face_weights_json=None,
+                face_verified=False,
+                role="student",
+                biometric_consent_at=consented_at,
+                user_db_path=user_db_path,
+            ))
+            user_session.commit()
+        finally:
+            close_user_session(user_session)
     finally:
         main_session.close()
 
-    return jsonify({
-        "status": "registered",
-        "msg": "Account created! Please log in.",
-    })
+    return registration_response(
+        "registered",
+        "Account created. If Google Password Manager is enabled in your browser, "
+        "it may offer to save your email and password.",
+        user_id=user.id,
+    )
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -371,47 +526,305 @@ def login():
     if request.method == "GET":
         return render_template("login.html")
 
-    email = (
+    username = (
         request.form.get("email")
         or request.form.get("username")
         or ""
     ).strip().lower()
     password = request.form.get("password", "")
+    email_index = email_lookup_hash(username)
+    name_index = name_lookup_hash(username)
 
     main_session = get_main_session()
     try:
-        user = main_session.query(User).filter(
-            (User.email == email) | (func.lower(User.name) == email)
-        ).first()
+        user = main_session.query(User).filter(or_(
+            User.email_lookup_hash == email_index,
+            User.name_lookup_hash == name_index,
+        )).first()
         if user:
             user_id = user.id
             password_hash = user.password_hash
             role = user.role
-            account_email = user.email
         else:
             user_id = None
             password_hash = None
             role = None
-            account_email = None
     finally:
         main_session.close()
 
     if user_id is not None and check_password_hash(password_hash, password):
         session.clear()
         session["user_id"] = user_id
-        session["username"] = account_email
         session["role"] = role
         session["face_verified"] = False
         return redirect(url_for("verify_face"))
 
     if request.mimetype in {"application/x-www-form-urlencoded", "multipart/form-data"}:
-        flash("Invalid username or password. Please try again.", "error")
+        flash("Invalid username or password. Please try again.", "invalid_login")
         return redirect(url_for("login"))
     return jsonify({"status": "error", "msg": "Invalid credentials"})
 
 
-@app.route("/verify_face", methods=["GET", "POST"])
+@app.route("/account/password", methods=["GET", "POST"])
+def change_password():
+    user = get_authenticated_user()
+    if not user:
+        return redirect(url_for("login"))
+    if request.method == "GET":
+        return render_template("change_password.html")
+
+    current_password = request.form.get("current_password", "")
+    new_password = request.form.get("new_password", "")
+    confirmation = request.form.get("confirm_password", "")
+
+    main_session = get_main_session()
+    try:
+        account = main_session.query(User).filter_by(id=user.id).first()
+        if not account or not check_password_hash(account.password_hash, current_password):
+            return render_template(
+                "change_password.html",
+                error="Current password is incorrect.",
+            ), 400
+        if not is_password_strong(new_password):
+            return render_template(
+                "change_password.html",
+                error=(
+                    "New password must be at least 8 characters and include "
+                    "uppercase, lowercase, digit, and special characters."
+                ),
+            ), 400
+        if new_password != confirmation:
+            return render_template(
+                "change_password.html",
+                error="The new passwords do not match.",
+            ), 400
+        if check_password_hash(account.password_hash, new_password):
+            return render_template(
+                "change_password.html",
+                error="Choose a password different from your current one.",
+            ), 400
+
+        account.password_hash = generate_password_hash(new_password)
+        account.password_reset_token_hash = None
+        account.password_reset_expires_at = None
+        account.password_reset_requested_at = None
+        main_session.commit()
+    finally:
+        main_session.close()
+
+    session.clear()
+    flash("Password changed. Sign in again with your new password.", "success")
+    return redirect(url_for("login"))
+
+
+def password_reset_token_digest(token):
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def send_password_reset_email(recipient, reset_url):
+    smtp_host = os.environ.get("FACE_GATE_SMTP_HOST", "").strip()
+    smtp_username = os.environ.get("FACE_GATE_SMTP_USERNAME", "").strip()
+    smtp_password = os.environ.get("FACE_GATE_SMTP_PASSWORD", "")
+    sender = os.environ.get("FACE_GATE_SMTP_FROM", "").strip()
+    public_url = os.environ.get("FACE_GATE_PUBLIC_URL", "").strip().rstrip("/")
+
+    if not smtp_host or not sender or not public_url:
+        raise RuntimeError(
+            "Password reset requires FACE_GATE_SMTP_HOST, "
+            "FACE_GATE_SMTP_FROM, and FACE_GATE_PUBLIC_URL."
+        )
+    if bool(smtp_username) != bool(smtp_password):
+        raise RuntimeError(
+            "Set both FACE_GATE_SMTP_USERNAME and FACE_GATE_SMTP_PASSWORD."
+        )
+
+    parsed_public_url = urlsplit(public_url)
+    allowed_schemes = {"https"} if is_production else {"http", "https"}
+    if (
+        parsed_public_url.scheme not in allowed_schemes
+        or not parsed_public_url.netloc
+        or parsed_public_url.username
+        or parsed_public_url.password
+        or parsed_public_url.query
+        or parsed_public_url.fragment
+    ):
+        raise RuntimeError("FACE_GATE_PUBLIC_URL must be a valid public web URL.")
+
+    message = EmailMessage()
+    message["Subject"] = "Reset your Biometric Face Gate password"
+    message["From"] = sender
+    message["To"] = recipient
+    message.set_content(
+        "A password reset was requested for your Biometric Face Gate account.\n\n"
+        f"Use this link within 30 minutes:\n{reset_url}\n\n"
+        "If you did not request this, you can ignore this email."
+    )
+
+    try:
+        smtp_port = int(os.environ.get("FACE_GATE_SMTP_PORT", "587"))
+    except ValueError as error:
+        raise RuntimeError("FACE_GATE_SMTP_PORT must be a valid port number.") from error
+
+    with smtplib.SMTP(smtp_host, smtp_port, timeout=15) as smtp:
+        smtp.ehlo()
+        smtp.starttls(context=ssl.create_default_context())
+        smtp.ehlo()
+        if smtp_username:
+            smtp.login(smtp_username, smtp_password)
+        smtp.send_message(message)
+
+
+def get_valid_password_reset_user(db_session, token):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{20,128}", token):
+        return None
+
+    token_hash = password_reset_token_digest(token)
+    user = db_session.query(User).filter_by(
+        password_reset_token_hash=token_hash,
+    ).first()
+    if (
+        user is None
+        or user.password_reset_expires_at is None
+        or user.password_reset_expires_at <= utcnow()
+    ):
+        return None
+    return user
+
+
+@app.route("/forgot-password", methods=["GET", "POST"])
+def forgot_password():
+    if request.method == "GET":
+        return render_template("forgot_password.html")
+
+    email = request.form.get("email", "").strip().lower()
+    recipient = None
+    reset_url = None
+    token_hash = None
+    now = utcnow()
+
+    if re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        main_session = get_main_session()
+        try:
+            user = main_session.query(User).filter_by(
+                email_lookup_hash=email_lookup_hash(email)
+            ).first()
+            cooldown = datetime.timedelta(seconds=60)
+            can_send = (
+                user is not None
+                and (
+                    user.password_reset_requested_at is None
+                    or user.password_reset_requested_at <= now - cooldown
+                )
+            )
+            if can_send:
+                token = secrets.token_urlsafe(32)
+                token_hash = password_reset_token_digest(token)
+                user.password_reset_token_hash = token_hash
+                user.password_reset_expires_at = now + datetime.timedelta(minutes=30)
+                user.password_reset_requested_at = now
+                main_session.commit()
+                recipient = user.email
+                public_url = os.environ.get("FACE_GATE_PUBLIC_URL", "").strip().rstrip("/")
+                reset_url = (
+                    f"{public_url}{url_for('reset_password', token=token)}"
+                    if public_url
+                    else ""
+                )
+        finally:
+            main_session.close()
+
+    if recipient:
+        try:
+            send_password_reset_email(recipient, reset_url)
+        except (OSError, RuntimeError, smtplib.SMTPException, ValueError):
+            app.logger.exception("Password reset email delivery failed.")
+            main_session = get_main_session()
+            try:
+                user = main_session.query(User).filter_by(
+                    password_reset_token_hash=token_hash,
+                ).first()
+                if user:
+                    user.password_reset_token_hash = None
+                    user.password_reset_expires_at = None
+                    user.password_reset_requested_at = None
+                    main_session.commit()
+            finally:
+                main_session.close()
+
+    return render_template(
+        "forgot_password.html",
+        submitted=True,
+        message=(
+            "If an account exists for that email, password reset instructions "
+            "will be sent."
+        ),
+    )
+
+
+@app.route("/reset-password/<token>", methods=["GET", "POST"])
+def reset_password(token):
+    main_session = get_main_session()
+    try:
+        user = get_valid_password_reset_user(main_session, token)
+        if user is None:
+            return render_template(
+                "reset_password.html",
+                valid_token=False,
+                error="This reset link is invalid or has expired. Request a new one.",
+            ), 400
+
+        if request.method == "GET":
+            return render_template("reset_password.html", valid_token=True, token=token)
+
+        password = request.form.get("password", "")
+        confirmation = request.form.get("confirm_password", "")
+        if not is_password_strong(password):
+            return render_template(
+                "reset_password.html",
+                valid_token=True,
+                token=token,
+                error=(
+                    "Password must be at least 8 characters and include uppercase, "
+                    "lowercase, digit, and special characters."
+                ),
+            ), 400
+        if password != confirmation:
+            return render_template(
+                "reset_password.html",
+                valid_token=True,
+                token=token,
+                error="The passwords do not match.",
+            ), 400
+
+        token_hash = password_reset_token_digest(token)
+        updated_rows = main_session.query(User).filter(
+            User.id == user.id,
+            User.password_reset_token_hash == token_hash,
+            User.password_reset_expires_at > utcnow(),
+        ).update({
+            User.password_hash: generate_password_hash(password),
+            User.password_reset_token_hash: None,
+            User.password_reset_expires_at: None,
+            User.password_reset_requested_at: None,
+        }, synchronize_session=False)
+        if updated_rows != 1:
+            main_session.rollback()
+            return render_template(
+                "reset_password.html",
+                valid_token=False,
+                error="This reset link is invalid or has expired. Request a new one.",
+            ), 400
+        main_session.commit()
+    finally:
+        main_session.close()
+
+    session.clear()
+    flash("Your password was reset. Sign in with your new password.", "success")
+    return redirect(url_for("login"))
+
+
 @app.route("/verify", methods=["GET", "POST"])
+@app.route("/verify_face", methods=["GET", "POST"])
 def verify_face():
     if request.method == "POST":
         if "user_id" not in session:
@@ -428,7 +841,7 @@ def verify_face():
         main_session = get_main_session()
         try:
             db_user = main_session.query(User).filter_by(id=user_id).first()
-            if not db_user or db_user.email != session.get("username"):
+            if not db_user:
                 session.clear()
                 return jsonify({"status": "error", "error": "Account not found."}), 401
             if request.form.get("biometric_consent") != "yes":
@@ -437,6 +850,12 @@ def verify_face():
                     "error": "Consent is required before biometric processing.",
                 }), 400
             user_name = db_user.name
+            user_email = db_user.email
+            user_roll_number = db_user.roll_number
+            user_branch = db_user.branch
+            user_academic_year = db_user.academic_year
+            user_roll_number_lookup_hash = db_user.roll_number_lookup_hash
+            user_db_path = db_user.user_db_path
         finally:
             main_session.close()
 
@@ -450,6 +869,7 @@ def verify_face():
                 "status": "error",
                 "error": "Submit no more than five face photos at a time.",
             }), 400
+        enrollment_photo_payloads = []
 
         user_session = get_user_session(user_id)
         try:
@@ -467,9 +887,13 @@ def verify_face():
         try:
             threshold = get_similarity_threshold()
             if uploaded_images:
-                samples = [
-                    project_face(uploaded=uploaded)
+                enrollment_photo_payloads = [
+                    uploaded.read()
                     for uploaded in uploaded_images
+                ]
+                samples = [
+                    project_face(uploaded=io.BytesIO(payload))
+                    for payload in enrollment_photo_payloads
                 ]
             else:
                 samples = [project_face(request.form.get("image"))]
@@ -502,19 +926,39 @@ def verify_face():
                 user_row = User(
                     id=user_id,
                     name=user_name,
-                    email=session.get("username", "unknown"),
+                    email=user_email,
+                    roll_number=user_roll_number,
+                    branch=user_branch,
+                    academic_year=user_academic_year,
+                    name_lookup_hash=name_lookup_hash(user_name),
+                    email_lookup_hash=email_lookup_hash(user_email),
+                    roll_number_lookup_hash=user_roll_number_lookup_hash,
                     password_hash="",
                     face_verified=False,
+                    biometric_consent_at=utcnow(),
+                    user_db_path=user_db_path,
                 )
                 user_session.add(user_row)
 
             if not user_row.face_weights_json:
+                try:
+                    save_student_face_photos(user_id, enrollment_photo_payloads)
+                except (OSError, RuntimeError, ValueError) as error:
+                    return jsonify({
+                        "status": "error",
+                        "error": f"Could not save your enrollment photos: {error}",
+                    }), 500
                 user_row.face_weights_json = encrypt_face_template(new_weights)
-                user_session.commit()
+                try:
+                    user_session.commit()
+                except SQLAlchemyError:
+                    user_session.rollback()
+                    delete_student_face_photos(user_id)
+                    raise
                 enrollment_response = jsonify({
                     "status": "enrolled",
                     "verified": False,
-                    "message": "Face profile saved from three photos. Capture once more to verify.",
+                    "message": "Face profile and enrollment photos saved. Capture once more to verify.",
                 })
                 enrollment_status = True
             else:
@@ -633,7 +1077,7 @@ def verify_face():
 
     return render_template(
         "gate.html",
-        username=session.get("username", "unknown"),
+        username=user.name,
         face_verified=False,
         has_face_template=has_face_template,
     )
@@ -691,11 +1135,14 @@ def delete_biometrics():
         return redirect(url_for("login"))
 
     user_id = user.id
+    delete_student_face_photos(user_id)
     user_session = get_user_session(user_id)
     try:
         user_row = user_session.query(User).filter_by(id=user_id).first()
         if user_row:
             user_row.face_weights_json = None
+            user_row.face_verified = False
+            user_row.biometric_consent_at = None
             user_session.commit()
     finally:
         close_user_session(user_session)
@@ -712,7 +1159,7 @@ def delete_biometrics():
         main_session.close()
 
     session["face_verified"] = False
-    flash("Your stored face template was deleted.", "success")
+    flash("Your face template and retained enrollment photos were deleted.", "success")
     return redirect(url_for("verify_face"))
 
 
@@ -757,6 +1204,7 @@ def admin():
 @app.route("/admin/delete_db/<int:user_id>", methods=["POST"])
 def admin_delete_db(user_id):
     require_admin()
+    delete_student_face_photos(user_id)
     main_session = get_main_session()
     try:
         catalog = main_session.query(UserDb).filter_by(user_id=user_id).first()
@@ -803,6 +1251,7 @@ def admin_attendance():
 @app.route("/admin/reset-face/<int:user_id>", methods=["POST"])
 def reset_face(user_id):
     require_admin()
+    delete_student_face_photos(user_id)
     user_session = get_user_session(user_id)
     try:
         user_row = user_session.query(User).filter_by(id=user_id).first()
@@ -829,18 +1278,21 @@ def reset_face(user_id):
 def admin_training():
     require_admin()
 
-    faces_dir = BASE_DIR / "my_faces"
-    faces_dir.mkdir(exist_ok=True)
+    import train
+
+    faces_dir = train.FACES_DIR
+    faces_dir.mkdir(parents=True, exist_ok=True)
     message = None
     error = None
 
     if request.method == "POST":
-        label = secure_filename(request.form.get("label", "").strip())
+        raw_label = request.form.get("label", "").strip()
+        label = secure_filename(raw_label)
         components = request.form.get("components", "15")
         threshold = request.form.get("threshold", "0.80")
 
-        if not label:
-            error = "Enter a student name or email label."
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,60}", raw_label) or label != raw_label:
+            error = "Enter a non-identifying reference ID using letters, numbers, dashes, or underscores."
         else:
             try:
                 components = int(components)
@@ -856,28 +1308,46 @@ def admin_training():
             uploaded_files = request.files.getlist("images")
             label_dir = faces_dir / label
             if label_dir.resolve().parent != faces_dir.resolve():
-                error = "Training folder must be inside my_faces."
+                error = f"Training folder must be inside {faces_dir.name}."
 
             if uploaded_files and not error:
                 label_dir.mkdir(parents=True, exist_ok=True)
                 saved = 0
-                for index, uploaded in enumerate(uploaded_files, start=1):
+                for uploaded in uploaded_files:
                     if not uploaded or not uploaded.filename:
                         continue
                     filename = secure_filename(uploaded.filename)
                     suffix = Path(filename).suffix.lower()
                     if suffix not in {".jpg", ".jpeg", ".png", ".bmp"}:
                         continue
-                    uploaded.save(label_dir / f"{label}_{saved + index}{suffix}")
+                    image = decode_image(uploaded=io.BytesIO(uploaded.read()))
+                    if image is None:
+                        error = "One or more uploaded photos are invalid."
+                        break
+                    encoded_ok, encoded_image = cv2.imencode(
+                        ".jpg",
+                        image,
+                        [cv2.IMWRITE_JPEG_QUALITY, 90],
+                    )
+                    if not encoded_ok:
+                        error = "An uploaded photo could not be processed."
+                        break
+                    encrypted_name = f"{label}_{secrets.token_hex(4)}.jpg.enc"
+                    (label_dir / encrypted_name).write_bytes(
+                        encrypt_face_photo(encoded_image.tobytes())
+                    )
                     saved += 1
-                if saved == 0:
+                if saved == 0 and not error:
                     error = "No supported JPG, PNG, or BMP images were uploaded."
 
             if not error:
                 try:
-                    import train
-
-                    train.train_model(components, threshold)
+                    train.train_model(
+                        components,
+                        threshold,
+                        faces_dir=faces_dir,
+                        skip_empty=True,
+                    )
                     message = f"Training completed for label {label}."
                 except (
                     FileNotFoundError,
@@ -896,13 +1366,16 @@ def admin_training():
             if path.is_dir() and path.resolve().parent == faces_dir.resolve()
         ):
             image_count = sum(
-                path.is_file() and path.suffix.lower() in {".jpg", ".jpeg", ".png", ".bmp"}
+                path.is_file() and train.is_supported_face_image(path)
                 for path in folder.iterdir()
             )
             folders.append({"label": folder.name, "image_count": image_count})
 
-    model_exists = MODEL_FILE.exists()
-    threshold = get_similarity_threshold()
+    model_exists = MODEL_FILE.is_file()
+    try:
+        threshold = get_similarity_threshold()
+    except RuntimeError:
+        threshold = None
     return render_template(
         "training.html",
         folders=folders,
@@ -916,6 +1389,7 @@ def admin_training():
 @app.route("/admin/delete/<int:user_id>", methods=["POST"])
 def admin_delete(user_id):
     require_admin()
+    delete_student_face_photos(user_id)
     main_session = get_main_session()
     try:
         user = main_session.query(User).filter_by(id=user_id).first()

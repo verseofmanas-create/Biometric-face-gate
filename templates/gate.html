@@ -6,124 +6,334 @@
   <meta name="color-scheme" content="light dark">
   <meta name="csrf-token" content="{{ csrf_token() }}">
   <title>Face Gate - Verification</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
   <script defer src="{{ url_for('static', filename='theme.js') }}"></script>
-  <style>
-    body { font: 16px system-ui, sans-serif; max-width: 680px; margin: 8vh auto; padding: 24px; color: #172033; }
-    button, input { font: inherit; padding: 10px 12px; }
-    button { cursor: pointer; margin: 6px 6px 6px 0; }
-    video { display: block; width: min(100%, 480px); background: #101827; margin: 12px 0; }
-    #status { min-height: 1.5em; }
-    .success { color: #176b3a; }
-    .error { color: #a32121; }
-    .pending { color: #78520a; }
-    .locked { padding: 16px; border: 1px solid #d5dbea; border-radius: 8px; }
-    #similarity-bar { width: 100%; height: 8px; background: #e5e7eb; border-radius: 999px; overflow: hidden; }
-    #similarity-fill { width: 0; height: 100%; background: #6254d9; transition: width .25s; }
-  </style>
+  <script defer src="{{ url_for('static', filename='math-guide.js') }}"></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='math-guide.css') }}">
 </head>
-<body>
+<body class="gate-page">
   <button class="theme-toggle" type="button" data-theme-toggle>Dark mode</button>
-  <h1>Face verification</h1>
-  <p>Signed in as <strong>{{ username }}</strong>. Camera photos are processed for enrollment and are not retained. The app stores only an encrypted numerical face template for matching.</p>
-  <p class="pending">This Eigenface demo does not perform liveness detection. A photo or video replay may fool it; do not use it as the sole security factor for real accounts or sensitive access.</p>
-  <section class="locked" aria-live="polite">
-    <h2 id="gate-state">{{ "Gate unlocked" if face_verified else "Gate locked" }}</h2>
-    <p id="status">{{ "Your face has been verified." if face_verified else ("Capture a face sample to verify your identity." if has_face_template else "Capture three photos to create your face profile.") }}</p>
-    <p>Face similarity (not a calibrated confidence score)</p>
-    <div id="similarity-bar" aria-hidden="true"><div id="similarity-fill"></div></div>
-    <p id="similarity-value"></p>
-  </section>
+  <main class="gate-shell">
+    <header class="gate-heading">
+      <p class="eyebrow"><span class="gate-mark" aria-hidden="true">B</span> STUDENT ACCESS / FACE CHECK</p>
+      <h1>A quick check. <span>Your space.</span></h1>
+      <p>Signed in as <strong>{{ username }}</strong>. Follow the steps below to continue to your student space.</p>
+      <p class="notice">Your initial enrollment photos and encrypted face template are kept in your private student storage until you delete your face profile. Later verification photos are processed in memory and discarded.</p>
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% for category, message in messages %}
+          <p class="flash {{ category }}" role="{{ 'status' if category == 'success' else 'alert' }}">{{ message }}</p>
+        {% endfor %}
+      {% endwith %}
+    </header>
 
-  <label><input id="biometric-consent" type="checkbox">
-    I consent to processing my face photos for verification. I understand the app stores an encrypted face template until I delete it.
-  </label>
+    <div class="gate-toast" id="gate-toast" hidden aria-hidden="true">
+      <span class="toast-mark" id="toast-mark"></span>
+      <span id="toast-message"></span>
+      <button id="toast-dismiss" type="button" aria-label="Dismiss notification">×</button>
+    </div>
 
-  <h2>Use your camera</h2>
-  <video id="camera" autoplay playsinline muted></video>
-  <button id="start-camera" type="button">Start camera</button>
-  <button id="capture" type="button" disabled>{{ "Capture and verify" if has_face_template else "Capture 3 photos to enroll" }}</button>
+    <section class="gate-panel" aria-label="Face verification">
+      <ol class="gate-steps" aria-label="Verification steps">
+        <li id="step-setup" class="is-current"><span class="step-number">01</span><span>Consent &amp; camera</span></li>
+        <li id="step-capture"><span class="step-number">02</span><span>Face profile</span></li>
+        <li id="step-access"><span class="step-number">03</span><span>Student space</span></li>
+      </ol>
 
-  <form method="post" action="{{ url_for('logout') }}">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <button type="submit">Log out</button>
-  </form>
-  <form method="post" action="{{ url_for('delete_biometrics') }}">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <button type="submit">Delete my stored face template</button>
-  </form>
+      <section class="gate-status-card" id="status-card" data-state="idle" aria-labelledby="gate-state">
+        <span class="status-icon" id="status-icon" aria-hidden="true">01</span>
+        <div class="status-copy">
+          <p class="status-kicker" id="status-kicker">READY WHEN YOU ARE</p>
+          <h2 id="gate-state">Gate locked</h2>
+          <p id="status" role="status" aria-live="polite">
+            {{ "Your face has been verified." if face_verified else ("Capture one photo to verify your enrolled face profile." if has_face_template else "Capture three photos to create your face profile.") }}
+          </p>
+        </div>
+        <span class="status-tag" id="status-tag">Waiting</span>
+      </section>
+
+      <details class="similarity-details" id="similarity-details" hidden>
+        <summary>Technical match details</summary>
+        <p>Cosine similarity: <strong id="similarity-value"></strong> <span class="subtext">(a comparison score, not a calibrated confidence rating)</span></p>
+        <div id="similarity-bar" aria-hidden="true"><div id="similarity-fill"></div></div>
+      </details>
+
+      <section class="camera-card" aria-labelledby="camera-title">
+        <div class="camera-heading">
+          <div>
+            <p class="eyebrow">PRIVATE CAMERA CHECK</p>
+            <h2 id="camera-title">Get camera-ready</h2>
+          </div>
+          <span class="camera-badge" id="camera-badge"><span></span> Camera off</span>
+        </div>
+
+        <div class="camera-layout">
+          <div class="camera-column">
+            <div class="camera-stage" id="camera-stage" data-state="offline">
+              <video id="camera" autoplay playsinline muted aria-label="Live camera preview"></video>
+              <div class="camera-placeholder" id="camera-placeholder">
+                <span class="camera-placeholder-icon" aria-hidden="true"></span>
+                <strong>Your preview appears here</strong>
+                <span>Consent below to enable your camera.</span>
+              </div>
+              <div class="camera-overlay" aria-hidden="true">
+                <span class="frame-corner corner-top-left"></span>
+                <span class="frame-corner corner-top-right"></span>
+                <span class="frame-corner corner-bottom-left"></span>
+                <span class="frame-corner corner-bottom-right"></span>
+                <span class="face-oval"></span>
+                <span class="scan-line"></span>
+                <span class="frame-caption">Position your face in the guide</span>
+              </div>
+              <span class="preview-label" id="preview-label">LIVE PREVIEW</span>
+            </div>
+            <div class="camera-actions">
+              <button id="start-camera" class="button button-secondary" type="button" disabled>Start camera</button>
+              <button id="capture" class="button button-primary" type="button" disabled>
+                {{ "Capture and verify" if has_face_template else "Capture 3 enrollment photos" }}
+              </button>
+            </div>
+            <p class="consent-hint" id="consent-hint">Agree to the consent notice to enable the camera and capture controls.</p>
+          </div>
+
+          <aside class="camera-guide">
+            <label class="consent-row" for="biometric-consent">
+              <input id="biometric-consent" type="checkbox">
+              <span><strong>Your consent, your choice.</strong><br>
+                I consent to processing my face photos for verification. My initial enrollment photos and face template are encrypted in my private student storage until I delete them; later verification photos are discarded.
+              </span>
+            </label>
+
+            <div class="capture-progress" id="capture-progress" data-total="{{ 1 if has_face_template else 3 }}">
+              <div class="progress-heading">
+                <strong id="capture-progress-title">{{ "One verification photo" if has_face_template else "Three enrollment photos" }}</strong>
+                <span id="capture-progress-count">{{ "0 / 1" if has_face_template else "0 / 3" }}</span>
+              </div>
+              <div class="progress-track" role="progressbar" id="capture-progress-bar" aria-label="Photo capture progress" aria-valuemin="0" aria-valuemax="{{ 1 if has_face_template else 3 }}" aria-valuenow="0">
+                <span id="capture-progress-fill"></span>
+              </div>
+              <p id="capture-progress-note">{{ "One live photo is used for this check." if has_face_template else "Each photo is captured a moment apart. Keep your position steady." }}</p>
+            </div>
+
+            <div class="camera-tips">
+              <p class="tips-title">A few quick tips</p>
+              <ul>
+                <li>Face the camera in even light.</li>
+                <li>Keep the camera steady and remove anything blocking your face.</li>
+                <li>The outline is a visual guide; it does not detect or center a face.</li>
+              </ul>
+            </div>
+          </aside>
+        </div>
+
+        <p class="security-note"><strong>Demo limitation:</strong> This Eigenface demo has no liveness detection and cannot determine whether a different person is in frame. A photo or video replay may pass; don’t use it as the only factor for sensitive access.</p>
+      </section>
+
+      <div id="math-guide-after-enrollment" {% if not has_face_template %}hidden{% endif %}>
+        <p class="math-after-enrollment-note">
+          Your face profile is enrolled. Explore how the gate turns pixels into a match, or capture one more photo to continue.
+          <a href="#math-title">Jump to the guide</a>
+        </p>
+        {% include "_math_guide.html" %}
+      </div>
+
+      <div class="gate-actions">
+        <a class="button button-secondary" href="{{ url_for('change_password') }}">Change password</a>
+        <form method="post" action="{{ url_for('logout') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit">Sign out</button>
+        </form>
+        <form method="post" action="{{ url_for('delete_biometrics') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="danger" type="submit">Delete my stored face data</button>
+        </form>
+      </div>
+    </section>
+  </main>
 
   <script>
     const video = document.getElementById("camera");
+    const cameraStage = document.getElementById("camera-stage");
+    const cameraBadge = document.getElementById("camera-badge");
+    const cameraPlaceholder = document.getElementById("camera-placeholder");
+    const startCameraButton = document.getElementById("start-camera");
     const captureButton = document.getElementById("capture");
+    const consentCheckbox = document.getElementById("biometric-consent");
+    const statusCard = document.getElementById("status-card");
     const statusText = document.getElementById("status");
+    const statusIcon = document.getElementById("status-icon");
+    const statusKicker = document.getElementById("status-kicker");
+    const statusTag = document.getElementById("status-tag");
+    const progressTrack = document.getElementById("capture-progress-bar");
+    const progressFill = document.getElementById("capture-progress-fill");
+    const progressCount = document.getElementById("capture-progress-count");
+    const progressTitle = document.getElementById("capture-progress-title");
+    const progressNote = document.getElementById("capture-progress-note");
+    const similarityDetails = document.getElementById("similarity-details");
+    const similarityFill = document.getElementById("similarity-fill");
+    const similarityValue = document.getElementById("similarity-value");
+    const toast = document.getElementById("gate-toast");
+    const toastMessage = document.getElementById("toast-message");
+    const toastMark = document.getElementById("toast-mark");
+    const mathGuide = document.getElementById("math-guide-after-enrollment");
     let hasFaceTemplate = {{ "true" if has_face_template else "false" }};
-    let cameraStream;
+    let cameraStream = null;
+    let isProcessing = false;
+    let toastTimer = null;
 
-    async function verifyImage(formData) {
-      if (!document.getElementById("biometric-consent").checked) {
-        statusText.textContent = "Please provide consent before face verification.";
-        statusText.className = "error";
-        return;
-      }
-      formData.append("biometric_consent", "yes");
-      statusText.textContent = "Checking face...";
-      statusText.className = "";
-      captureButton.disabled = true;
-      try {
-        const response = await fetch("{{ url_for('verify_face') }}", {
-          method: "POST",
-          body: formData,
-          headers: { "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]').content }
-        });
-        const result = await response.json();
-        statusText.textContent = result.message || result.error || result.msg || "Verification failed.";
-        if (typeof result.similarity === "number") {
-          document.getElementById("similarity-fill").style.width =
-            `${Math.max(0, Math.min(100, result.similarity * 100))}%`;
-          document.getElementById("similarity-value").textContent =
-            `Cosine similarity: ${result.similarity.toFixed(3)}`;
-        }
-        if (result.status === "enrolled") {
-          hasFaceTemplate = true;
-          captureButton.textContent = "Capture and verify";
-          statusText.className = "pending";
-          document.getElementById("gate-state").textContent = "Face sample saved";
-        } else {
-          statusText.className = result.verified ? "success" : "error";
-          document.getElementById("gate-state").textContent = result.verified ? "Gate unlocked" : "Gate locked";
-          if (result.verified) {
-            window.setTimeout(() => window.location.href = "{{ url_for('index') }}", 1200);
-          }
-        }
-      } catch (error) {
-        statusText.textContent = "Could not reach the verification service.";
-        statusText.className = "error";
-      } finally {
-        captureButton.disabled = false;
+    function setSteps(stage) {
+      const setupStep = document.getElementById("step-setup");
+      const captureStep = document.getElementById("step-capture");
+      const accessStep = document.getElementById("step-access");
+      setupStep.className = stage === "setup" ? "is-current" : "is-complete";
+      captureStep.className = stage === "setup" ? "" : (stage === "capture" ? "is-current" : "is-complete");
+      accessStep.className = stage === "access" ? "is-complete" : (stage === "access-pending" ? "is-current" : "");
+    }
+
+    function setStatus(state, title, message, tag, kicker) {
+      statusCard.dataset.state = state;
+      statusIcon.textContent = state === "processing" ? "" :
+        (state === "success" ? "✓" : (state === "warning" ? "!" : (state === "error" ? "×" : (state === "camera" ? "●" : "01"))));
+      statusKicker.textContent = kicker || ({
+        idle: "READY WHEN YOU ARE",
+        camera: "CAMERA CONNECTED",
+        processing: "PLEASE HOLD STILL",
+        success: "CHECK COMPLETE",
+        warning: "LET’S TRY AGAIN",
+        error: "ACTION NEEDED"
+      }[state] || "FACE CHECK");
+      document.getElementById("gate-state").textContent = title;
+      statusText.textContent = message;
+      statusTag.textContent = tag;
+      cameraStage.classList.toggle("is-processing", state === "processing");
+      cameraStage.classList.toggle("is-ready", state === "camera");
+      if (state === "camera" || state === "processing") {
+        setSteps("capture");
+      } else if (state === "success" && tag === "Enrolled") {
+        setSteps("access-pending");
+      } else if (state === "success" && tag === "Verified") {
+        setSteps("access");
+      } else if (state === "warning" && cameraStream) {
+        setSteps("capture");
+      } else if (state === "idle" || state === "error") {
+        setSteps(cameraStream ? "capture" : "setup");
       }
     }
 
-    document.getElementById("start-camera").addEventListener("click", async () => {
+    function updateControls() {
+      const consentGiven = consentCheckbox.checked;
+      startCameraButton.disabled = !consentGiven || isProcessing;
+      captureButton.disabled = !cameraStream || !consentGiven || isProcessing;
+      startCameraButton.textContent = cameraStream ? "Stop camera" : "Start camera";
+      document.getElementById("consent-hint").textContent = consentGiven
+        ? (cameraStream ? "Your browser camera is active. You can stop it at any time." : "Consent given. Start the camera when you are ready.")
+        : "Agree to the consent notice to enable the camera and capture controls.";
+    }
+
+    function updateProgress(completed, total, note) {
+      const percent = total ? (completed / total) * 100 : 0;
+      progressFill.style.width = `${percent}%`;
+      progressCount.textContent = `${completed} / ${total}`;
+      progressTrack.setAttribute("aria-valuemax", String(total));
+      progressTrack.setAttribute("aria-valuenow", String(completed));
+      if (note) {
+        progressNote.textContent = note;
+      }
+    }
+
+    function showToast(message, state) {
+      if (toastTimer) {
+        window.clearTimeout(toastTimer);
+      }
+      toast.dataset.state = state;
+      toastMark.textContent = state === "success" ? "✓" : (state === "warning" ? "!" : "×");
+      toastMessage.textContent = message;
+      toast.hidden = false;
+      toastTimer = window.setTimeout(() => {
+        toast.hidden = true;
+      }, 5200);
+    }
+
+    document.getElementById("toast-dismiss").addEventListener("click", () => {
+      toast.hidden = true;
+      if (toastTimer) {
+        window.clearTimeout(toastTimer);
+      }
+    });
+
+    function stopCamera() {
+      if (cameraStream) {
+        cameraStream.getTracks().forEach((track) => track.stop());
+        cameraStream = null;
+      }
+      video.srcObject = null;
+      cameraStage.dataset.state = "offline";
+      cameraStage.classList.remove("is-ready", "is-processing");
+      cameraPlaceholder.hidden = false;
+      cameraBadge.dataset.state = "offline";
+      cameraBadge.innerHTML = "<span></span> Camera off";
+      updateControls();
+    }
+
+    function cameraErrorMessage(error) {
+      if (error && error.name === "NotAllowedError") {
+        return "Camera permission was denied. Allow camera access in your browser settings, then try again.";
+      }
+      if (error && error.name === "NotFoundError") {
+        return "No camera was found. Connect a camera and try again.";
+      }
+      if (error && error.name === "NotReadableError") {
+        return "The camera is busy in another app. Close that app and try again.";
+      }
+      return error && error.message
+        ? error.message
+        : "The camera could not start. Check browser permission and try again.";
+    }
+
+    startCameraButton.addEventListener("click", async () => {
+      if (cameraStream) {
+        stopCamera();
+        setStatus("idle", "Camera paused", "Your camera is off. Start it again whenever you are ready.", "Paused");
+        return;
+      }
       try {
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          throw new Error("Camera access is not available in this browser.");
+          throw new Error("Camera access requires a secure page. Use localhost or open this site over HTTPS.");
         }
-        cameraStream = await navigator.mediaDevices.getUserMedia({ video: true });
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "user" },
+          audio: false
+        });
+        if (!consentCheckbox.checked) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        cameraStream = stream;
         video.srcObject = cameraStream;
         await video.play();
-        captureButton.disabled = false;
-        statusText.textContent = "Camera is ready.";
-        statusText.className = "";
+        cameraStage.dataset.state = "live";
+        cameraPlaceholder.hidden = true;
+        cameraBadge.dataset.state = "live";
+        cameraBadge.innerHTML = "<span></span> Camera ready";
+        updateControls();
+        setStatus(
+          "camera",
+          "You’re in the frame",
+          hasFaceTemplate
+            ? "Check the lighting and framing, then capture one live photo to verify your enrolled profile."
+            : "Check the lighting and framing. We’ll take three photos a moment apart to create your face profile.",
+          "Ready"
+        );
       } catch (error) {
-        statusText.textContent = "Camera unavailable. Allow camera access and try again.";
-        statusText.className = "error";
+        stopCamera();
+        const message = cameraErrorMessage(error);
+        setStatus("error", "Camera not ready", message, "Check access");
+        showToast(message, "error");
       }
     });
 
     function capturePhoto() {
       if (!video.videoWidth || !video.videoHeight) {
-        throw new Error("Wait for the camera image, then try again.");
+        throw new Error("Wait for the camera preview to appear, then try again.");
       }
       const canvas = document.createElement("canvas");
       canvas.width = Math.min(video.videoWidth, 640);
@@ -144,40 +354,138 @@
       });
     }
 
+    function friendlyFailure(result, response) {
+      if (response.status >= 500) {
+        if (response.status === 503 && result && result.error && result.error.includes("Face model is unavailable")) {
+          return "Face verification is not ready yet. The site administrator must provision a trained face model before enrollment can continue.";
+        }
+        return "The verification service is temporarily unavailable. Please try again later.";
+      }
+      if (result && result.error && result.error.includes("three camera photos")) {
+        return "Enrollment needs three camera photos. Please capture all three again.";
+      }
+      return "We couldn’t complete the face check. Check your camera and try again.";
+    }
+
+    async function verifyImage(formData) {
+      formData.append("biometric_consent", "yes");
+      setStatus("processing", "Checking your photo", "Your capture is being checked securely. Keep the camera steady for a moment.", "Working");
+      try {
+        const response = await fetch("{{ url_for('verify_face') }}", {
+          method: "POST",
+          body: formData,
+          headers: { "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]').content }
+        });
+        const result = await response.json();
+        if (typeof result.similarity === "number") {
+          similarityFill.style.width = `${Math.max(0, Math.min(100, result.similarity * 100))}%`;
+          similarityValue.textContent = result.similarity.toFixed(3);
+          similarityDetails.hidden = false;
+        }
+
+        if (result.status === "enrolled") {
+          hasFaceTemplate = true;
+          mathGuide.hidden = false;
+          captureButton.textContent = "Capture and verify";
+          progressTitle.textContent = "One verification photo";
+          updateProgress(0, 1, "Your enrolled profile is ready. Capture one photo to verify.");
+          setStatus(
+            "success",
+            "Face profile enrolled",
+            "Your enrollment photos and encrypted face template are saved. Explore the math guide below, or capture one more photo to verify and continue.",
+            "Enrolled"
+          );
+          showToast("Face profile enrolled. The math guide is now available below.", "success");
+          return;
+        }
+
+        if (result.status === "grant" && result.verified) {
+          updateProgress(1, 1, "Face profile verified. Opening your student space…");
+          setStatus("success", "You’re verified", "Your face matched your enrolled profile. Opening your student space…", "Verified");
+          showToast("Verification complete. Your student space is opening.", "success");
+          window.setTimeout(() => {
+            window.location.href = "{{ url_for('index') }}";
+          }, 1200);
+          return;
+        }
+
+        if (result.status === "deny") {
+          updateProgress(0, 1, "No photo is retained for this check. Adjust the lighting or position and try again.");
+          setStatus(
+            "warning",
+            "This capture didn’t match",
+            "We couldn’t match this capture to your enrolled profile. Face the camera in even light, check your position, and try again. This demo cannot identify who is in the frame.",
+            "Try again"
+          );
+          showToast("No match this time. Adjust your position or lighting and retry.", "warning");
+          return;
+        }
+
+        const message = friendlyFailure(result, response);
+        updateProgress(0, hasFaceTemplate ? 1 : 3, message);
+        setStatus("error", "Check couldn’t finish", message, "Try again");
+        showToast(message, "error");
+      } catch (error) {
+        const message = "Could not reach the verification service. Check your connection and try again.";
+        updateProgress(0, hasFaceTemplate ? 1 : 3, message);
+        setStatus("error", "Service unavailable", message, "Try again");
+        showToast(message, "error");
+      }
+    }
+
     captureButton.addEventListener("click", async () => {
-      if (!document.getElementById("biometric-consent").checked) {
-        statusText.textContent = "Please provide consent before face verification.";
-        statusText.className = "error";
+      if (!consentCheckbox.checked || !cameraStream) {
         return;
       }
       const photoCount = hasFaceTemplate ? 1 : 3;
       const formData = new FormData();
-      captureButton.disabled = true;
+      isProcessing = true;
+      updateControls();
+      updateProgress(0, photoCount, photoCount === 1 ? "Preparing one verification photo…" : "Preparing three enrollment photos…");
+      setStatus("processing", "Hold still for a moment", photoCount === 1
+        ? "Capturing one photo for verification…"
+        : "Capturing photo 1 of 3. Keep your position steady…", "Capturing");
       try {
         for (let index = 0; index < photoCount; index += 1) {
-          if (photoCount > 1) {
-            statusText.textContent = `Capturing photo ${index + 1} of ${photoCount}...`;
+          if (index > 0) {
+            setStatus("processing", "Hold still for a moment", `Capturing photo ${index + 1} of ${photoCount}…`, "Capturing");
           }
           const blob = await capturePhoto();
           formData.append("images", blob, `camera-${index + 1}.jpg`);
+          updateProgress(index + 1, photoCount, index + 1 === photoCount
+            ? "Captures complete. Sending them securely for processing…"
+            : `Photo ${index + 1} of ${photoCount} captured. Stay in position for the next one.`);
           if (index + 1 < photoCount) {
-            await new Promise((resolve) => window.setTimeout(resolve, 600));
+            await new Promise((resolve) => window.setTimeout(resolve, 650));
           }
         }
         await verifyImage(formData);
       } catch (error) {
-        statusText.textContent = error.message || "Could not capture camera photos.";
-        statusText.className = "error";
+        const message = error instanceof Error ? error.message : "Could not capture camera photos.";
+        updateProgress(0, photoCount, message);
+        setStatus("warning", "Capture interrupted", message, "Try again");
+        showToast(message, "warning");
       } finally {
-        captureButton.disabled = false;
+        isProcessing = false;
+        updateControls();
       }
     });
 
-    window.addEventListener("pagehide", () => {
-      if (cameraStream) {
-        cameraStream.getTracks().forEach((track) => track.stop());
+    consentCheckbox.addEventListener("change", () => {
+      if (!consentCheckbox.checked && cameraStream) {
+        stopCamera();
+        setStatus("idle", "Camera paused", "Consent was withdrawn and the camera has been stopped.", "Paused");
+      } else {
+        updateControls();
+        if (consentCheckbox.checked) {
+          setStatus("idle", "Ready when you are", "Your consent is recorded for this check. Start the camera whenever you are ready.", "Ready");
+        }
       }
     });
+
+    document.getElementById("gate-state").textContent = "Gate locked";
+    updateControls();
+    window.addEventListener("pagehide", stopCamera);
   </script>
 </body>
 </html>

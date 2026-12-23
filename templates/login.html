@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>Sign in - Biometric Face Gate</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
+  <script defer src="{{ url_for('static', filename='password-toggle.js') }}"></script>
+  <script defer src="{{ url_for('static', filename='signup-form.js') }}"></script>
   <script defer src="{{ url_for('static', filename='theme.js') }}"></script>
   <style>
     :root {
@@ -49,6 +50,9 @@
     label { margin-top: 6px; font-weight: 600; }
     input { width: 100%; min-height: 46px; padding: 10px 12px; border: 1px solid #cbd2e0; border-radius: 9px; color: inherit; background: #fff; font: inherit; }
     input:focus { outline: 3px solid #dcd7ff; border-color: #6254d9; }
+    .password-control { display: flex; align-items: center; gap: 8px; }
+    .password-control input { flex: 1; min-width: 0; }
+    .password-toggle { flex: 0 0 auto; min-height: 46px; padding: 8px 11px; border: 1px solid #cbd2e0; border-radius: 9px; color: #5144c1; background: #fff; font: inherit; font-weight: 600; cursor: pointer; }
     .submit-button {
       min-height: 46px;
       margin-top: 10px;
@@ -78,13 +82,14 @@
     [hidden] { display: none !important; }
     @media (max-width: 480px) { main { padding: 27px 21px; } }
   </style>
+  <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
 </head>
-<body>
+<body class="auth-page">
   <button class="theme-toggle" type="button" data-theme-toggle>Dark mode</button>
   <main>
     <p class="brand">BIOMETRIC FACE GATE</p>
     <h1>Welcome</h1>
-    <p class="intro">Sign in or create an account to continue.</p>
+    <p class="intro">A simpler way to keep your student access personal and protected.</p>
 
     <div class="tabs" role="tablist" aria-label="Account options">
       <button class="tab" id="login-tab" type="button" role="tab" aria-selected="true" aria-controls="login-panel">Sign in</button>
@@ -94,34 +99,89 @@
     <section id="login-panel" role="tabpanel" aria-labelledby="login-tab">
       {% with messages = get_flashed_messages(with_categories=true) %}
         {% for category, message in messages %}
-          <p class="flash {{ category }}" role="alert">{{ message }}</p>
+          {% if category == "invalid_login" %}
+            <p class="flash error" role="alert">
+              {{ message }} <a href="{{ url_for('forgot_password') }}">Forgot password?</a>
+            </p>
+          {% else %}
+            <p class="flash {{ category }}" role="alert">{{ message }}</p>
+          {% endif %}
         {% endfor %}
       {% endwith %}
-      <form method="post" action="{{ url_for('login') }}">
+      <form method="post" action="{{ url_for('login') }}" autocomplete="on">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label for="login-username">Username or email</label>
         <input id="login-username" name="username" autocomplete="username" required autofocus>
         <label for="login-password">Password</label>
-        <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+        <div class="password-control">
+          <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+          <button class="password-toggle" type="button" aria-controls="login-password" aria-label="Show password" aria-pressed="false" data-password-toggle>Show</button>
+        </div>
         <button class="submit-button" type="submit">Sign in</button>
       </form>
       <p class="form-message" id="login-message" aria-live="polite"></p>
     </section>
 
     <section id="signup-panel" role="tabpanel" aria-labelledby="signup-tab" hidden>
-      <form id="signup-form">
+      <form id="signup-form" method="post" action="{{ url_for('register') }}" autocomplete="on" data-student-signup-form>
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label for="signup-name">Full name</label>
         <input id="signup-name" name="name" autocomplete="name" required>
+        <label for="signup-roll-number">Roll number</label>
+        <input id="signup-roll-number" name="roll_number" maxlength="50" autocomplete="off" required>
+        <label for="signup-branch">Branch</label>
+        <select id="signup-branch" name="branch" data-branch-select required>
+          <option value="">Choose branch</option>
+          <option value="AIAGAI">AIAGAI</option>
+          <option value="AIDE">AIDE</option>
+          <option value="AIML">AIML</option>
+          <option value="CSE">CSE</option>
+          <option value="CSE (Data Science)">CSE (Data Science)</option>
+          <option value="Full Stack">Full Stack</option>
+          <option value="QE">QE</option>
+          <option value="GAI">GAI</option>
+          <option value="CSE (AI &amp; ML)">CSE (AI &amp; ML)</option>
+          <option value="IT">IT</option>
+          <option value="ECE">ECE</option>
+          <option value="EEE">EEE</option>
+          <option value="Mechanical">Mechanical</option>
+          <option value="Civil">Civil</option>
+          <option value="Other">Other</option>
+        </select>
+        <input id="signup-other-branch" name="other_branch" maxlength="80" placeholder="Specify your branch" aria-label="Specify your branch" data-other-branch hidden>
+        <label for="signup-academic-year">Year</label>
+        <select id="signup-academic-year" name="academic_year" required>
+          <option value="">Choose year</option>
+          <option value="1st year">1st year</option>
+          <option value="2nd year">2nd year</option>
+          <option value="3rd year">3rd year</option>
+          <option value="4th year">4th year</option>
+        </select>
         <label for="signup-email">Email</label>
-        <input id="signup-email" name="email" type="email" autocomplete="email" required>
-        <label for="signup-password">Create password</label>
-        <input id="signup-password" name="password" type="password" autocomplete="new-password"
-               pattern="(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}"
-               title="Use at least 8 characters with an uppercase letter, a lowercase letter, a digit, and a special character."
-               required>
-        <div class="strength-bar" aria-hidden="true"><div class="strength-fill" id="strength-fill"></div></div>
-        <p class="strength-label" id="strength-label" aria-live="polite">Use 8+ characters with upper- and lowercase letters, a number, and a symbol.</p>
+        <input id="signup-email" name="email" type="email" autocomplete="username" required>
+        <label for="signup-password">New password</label>
+        <div class="password-control">
+          <input id="signup-password" name="password" type="password" autocomplete="new-password"
+                 pattern="(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}"
+                 title="Use at least 8 characters with an uppercase letter, a lowercase letter, a digit, and a special character."
+                 data-password-input required>
+          <button class="password-toggle" type="button" aria-controls="signup-password" aria-label="Show password" aria-pressed="false" data-password-toggle>Show</button>
+        </div>
+        <button class="password-suggest" type="button" data-password-suggest>Suggest a strong password</button>
+        <div class="strength-bar" aria-hidden="true"><div class="strength-fill" data-password-strength-fill></div></div>
+        <p class="strength-label" data-password-strength-label aria-live="polite">Password strength: not checked.</p>
+        <ul class="password-requirements">
+          <li>At least 8 characters</li>
+          <li>A capital letter</li>
+          <li>A small letter</li>
+          <li>A number</li>
+          <li>A special character such as ! @ # $ %</li>
+        </ul>
+        <label class="consent-row" for="signup-biometric-consent">
+          <input id="signup-biometric-consent" name="biometric_consent" type="checkbox" value="yes" required>
+          <span>I agree that this site stores some pictures of my face, encrypted, to check who I am. I can delete them myself.</span>
+        </label>
+        <p class="strength-label">You can remove your saved photos and face template with “Delete my stored face data” on the camera-check page.</p>
         <button class="submit-button" type="submit">Create account</button>
       </form>
       <p class="form-message" id="signup-message" aria-live="polite"></p>
@@ -148,56 +208,6 @@
     loginTab.addEventListener("click", () => selectTab("login"));
     signupTab.addEventListener("click", () => selectTab("signup"));
 
-    const passwordInput = document.getElementById("signup-password");
-    const strengthFill = document.getElementById("strength-fill");
-    const strengthLabel = document.getElementById("strength-label");
-    passwordInput.addEventListener("input", () => {
-      const password = passwordInput.value;
-      const checks = [
-        password.length >= 8,
-        /[A-Z]/.test(password),
-        /[a-z]/.test(password),
-        /\d/.test(password),
-        /[^A-Za-z0-9]/.test(password),
-      ];
-      const score = checks.filter(Boolean).length;
-      strengthFill.style.width = `${score * 20}%`;
-      strengthFill.className = `strength-fill ${score <= 2 ? "weak" : score <= 4 ? "medium" : "strong"}`;
-      strengthLabel.textContent = score === 5 ? "Strong password" : "Password strength: " + ["very weak", "weak", "weak", "fair", "good"][score];
-    });
-
-    document.getElementById("signup-form").addEventListener("submit", async (event) => {
-      event.preventDefault();
-      const form = event.currentTarget;
-      const status = document.getElementById("signup-message");
-      status.className = "form-message";
-      status.textContent = "Creating account...";
-      try {
-        const response = await fetch("{{ url_for('register') }}", {
-          method: "POST",
-          body: new FormData(form)
-        });
-        const result = await response.json();
-        if (result.status === "registered") {
-          document.getElementById("login-username").value = document.getElementById("signup-email").value;
-          form.reset();
-          strengthFill.style.width = "0";
-          strengthFill.className = "strength-fill";
-          strengthLabel.textContent = "Use 8+ characters with upper- and lowercase letters, a number, and a symbol.";
-          status.textContent = "";
-          const loginMessage = document.getElementById("login-message");
-          loginMessage.className = "form-message success";
-          loginMessage.textContent = result.msg || "Account created. Sign in to continue.";
-          selectTab("login");
-        } else {
-          status.className = "form-message error";
-          status.textContent = result.msg || "Could not create the account.";
-        }
-      } catch (error) {
-        status.className = "form-message error";
-        status.textContent = "Could not reach the registration service. Please try again.";
-      }
-    });
   </script>
 </body>
 </html>

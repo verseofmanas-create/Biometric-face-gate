@@ -1,0 +1,159 @@
+    <section class="math-module" aria-labelledby="math-title">
+      <p class="math-kicker">A visual field guide to linear algebra</p>
+      <h2 id="math-title">The math behind the gate</h2>
+      <p class="math-intro">A computer does not see a face as a name. It sees numbers. This walkthrough follows those numbers from a tiny image, through eigenvectors and eigenfaces, to the similarity check used by this gate. The drawings are teaching diagrams, not real users’ photos.</p>
+
+      <div class="math-grid">
+        <article class="math-step">
+          <span class="math-step-number" aria-hidden="true">1</span>
+          <h3>Eigenvectors: directions a matrix preserves</h3>
+          <p>A matrix transforms a vector. Most vectors turn as well as stretch. An eigenvector keeps its line: the matrix only scales it by its eigenvalue λ.</p>
+          <div class="math-formula">Av = λv<br>A = [2 1; 1 2]<br>det(A − λI) = (2 − λ)² − 1 = 0<br>λ = 3 or 1</div>
+          <p>For this example, <strong>[1, 1]</strong> is stretched by 3 and <strong>[1, −1]</strong> is stretched by 1. Move the angle to see how an ordinary vector turns.</p>
+          <svg class="math-visual" viewBox="0 0 240 240" role="img" aria-labelledby="vector-title vector-desc">
+            <title id="vector-title">Interactive vector transformed by a matrix</title>
+            <desc id="vector-desc">The orange arrow is v and the teal arrow is Av. At eigenvector angles of 45 and minus 45 degrees they lie on the same line.</desc>
+            <defs>
+              <marker id="arrow-v" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#e08a36"/></marker>
+              <marker id="arrow-av" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#168b82"/></marker>
+            </defs>
+            <path d="M24 120H216 M120 24V216" stroke="#aab2c2" stroke-width="1.5"/>
+            <path d="M70 70L170 170 M70 170L170 70" stroke="#d7dce5" stroke-dasharray="4 5"/>
+            <line id="vector-v" x1="120" y1="120" x2="180" y2="85" stroke="#e08a36" stroke-width="4" marker-end="url(#arrow-v)"/>
+            <line id="vector-av" x1="120" y1="120" x2="190" y2="100" stroke="#168b82" stroke-width="4" marker-end="url(#arrow-av)"/>
+            <circle cx="120" cy="120" r="4" fill="var(--ink)"/>
+            <text class="svg-label-v" x="179" y="80" fill="#a85b12" font-size="13" font-weight="700">v</text>
+            <text class="svg-label-av" x="193" y="100" fill="#11756e" font-size="13" font-weight="700">Av</text>
+          </svg>
+          <div class="vector-demo">
+            <label for="vector-angle"><span>Choose v’s angle</span><output id="vector-angle-value" for="vector-angle">30°</output></label>
+            <input id="vector-angle" type="range" min="-90" max="90" value="30" step="1" aria-describedby="vector-readout">
+            <p class="vector-readout" id="vector-readout" aria-live="polite">Av points 16° away from v, so this is not an eigenvector.</p>
+          </div>
+          <p class="math-caption">At 45° or −45°, the arrows share a line: those are the eigenvector directions.</p>
+        </article>
+
+        <article class="math-step">
+          <span class="math-step-number" aria-hidden="true">2</span>
+          <h3>Eigenspaces: the special lines</h3>
+          <p>An eigenspace contains every multiple of an eigenvector, including the zero vector. With two independent eigenvectors, we can change coordinates to these special directions, stretch each direction separately, then change back.</p>
+          <div class="math-formula">P = [1  1; 1  −1]<br>Λ = [3  0; 0  1]<br>A = PΛP⁻¹</div>
+          <svg class="math-visual" viewBox="0 0 360 142" role="img" aria-labelledby="diagonal-title diagonal-desc">
+            <title id="diagonal-title">Three steps of diagonalisation</title>
+            <desc id="diagonal-desc">Turn into eigenvector coordinates, scale each axis, and turn back.</desc>
+            <rect class="svg-card-purple" x="8" y="16" width="100" height="108" rx="14" fill="#eeeaff"/>
+            <rect class="svg-card-teal" x="130" y="16" width="100" height="108" rx="14" fill="#e4f5ef"/>
+            <rect class="svg-card-amber" x="252" y="16" width="100" height="108" rx="14" fill="#fff1df"/>
+            <path d="M32 95L75 50 M42 105L86 62" stroke="#6254d9" stroke-width="4"/>
+            <path d="M154 96V38 M174 96V76" stroke="#168b82" stroke-width="5"/>
+            <path d="M275 88L322 41 M285 102L332 55" stroke="#e08a36" stroke-width="4"/>
+            <text x="58" y="116" text-anchor="middle" fill="#172033" font-size="12">P⁻¹: choose axes</text>
+            <text x="180" y="116" text-anchor="middle" fill="#172033" font-size="12">Λ: stretch</text>
+            <text x="302" y="116" text-anchor="middle" fill="#172033" font-size="12">P: change back</text>
+          </svg>
+          <p class="math-caption">Diagonalisation makes a complicated transformation into simple independent stretches.</p>
+          <p class="math-note">This matrix is symmetric, so its eigenvectors are perpendicular. The covariance matrix used in PCA is also symmetric; that gives us perpendicular directions for measuring variation.</p>
+        </article>
+
+        <article id="math-pixels" class="math-step" tabindex="-1">
+          <span class="math-step-number" aria-hidden="true">3</span>
+          <h3>A face image becomes a vector</h3>
+          <p>To compare pictures mathematically, first make their sizes and representation consistent. This project converts a training image to grayscale, resizes it to 64 × 64 pixels, equalises its contrast, and scales brightness values between 0 and 1.</p>
+          <svg class="math-visual" viewBox="0 0 360 190" role="img" aria-labelledby="pixels-title pixels-desc">
+            <title id="pixels-title">From a face image to a list of pixel values</title>
+            <desc id="pixels-desc">A stylised face image is flattened into a one-dimensional vector with 4096 brightness entries.</desc>
+            <defs>
+              <pattern id="pixel-grid" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke="#ffffff" stroke-width="1.5"/></pattern>
+              <linearGradient id="face-shade" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#d8dced"/><stop offset="1" stop-color="#8f9ab5"/></linearGradient>
+            </defs>
+            <rect x="20" y="22" width="128" height="128" rx="16" fill="url(#face-shade)"/>
+            <ellipse cx="84" cy="83" rx="35" ry="43" fill="#c6ccdc"/>
+            <path d="M62 75h11m22 0h11m-33 28q11 9 22 0" fill="none" stroke="#525d76" stroke-width="4" stroke-linecap="round"/>
+            <path d="M84 77l-6 18h12" fill="none" stroke="#78839a" stroke-width="3"/>
+            <rect x="20" y="22" width="128" height="128" rx="16" fill="url(#pixel-grid)"/>
+            <path d="M174 86h38" stroke="#6254d9" stroke-width="3"/>
+            <path d="M204 78l10 8-10 8" fill="none" stroke="#6254d9" stroke-width="3"/>
+            <text x="279" y="65" text-anchor="middle" fill="#172033" font-size="15" font-weight="700">x = [x₁, x₂, …, x₄₀₉₆]</text>
+            <text class="svg-muted" x="279" y="91" text-anchor="middle" fill="#68718a" font-size="13">one number per pixel</text>
+            <text class="svg-muted" x="279" y="118" text-anchor="middle" fill="#68718a" font-size="13">64 × 64 = 4,096 values</text>
+          </svg>
+          <div class="math-formula">image → grayscale pixels → x ∈ ℝ⁴⁰⁹⁶</div>
+          <p>Each image is now one point in a space with 4,096 dimensions. Similar pictures tend to land near one another, but comparing thousands of raw pixel values is a lot to work with.</p>
+        </article>
+
+        <article class="math-step">
+          <span class="math-step-number" aria-hidden="true">4</span>
+          <h3>Eigenfaces find the main patterns</h3>
+          <p>Stack the training vectors into a matrix, subtract the mean face from each row, and call the result X. PCA looks for directions in pixel space along which the training pictures vary most. Those directions, reshaped as images, are called eigenfaces.</p>
+          <div class="math-formula">X: n photos × 4,096 pixels<br>G = XXᵀ<br>Gu = λu<br>eigenface v = Xᵀu / √λ</div>
+          <svg class="math-visual" viewBox="0 0 360 160" role="img" aria-labelledby="eigenface-title eigenface-desc">
+            <title id="eigenface-title">Training photos produce eigenface patterns</title>
+            <desc id="eigenface-desc">Centered face vectors form a training matrix. Its smaller photo-by-photo Gram matrix yields eigenvectors that are mapped back to pixel patterns.</desc>
+            <rect class="svg-card-purple" x="12" y="25" width="72" height="110" rx="10" fill="#eeeaff" stroke="#cfc8ff"/>
+            <path d="M26 48h44M26 62h44M26 76h44M26 90h44M26 104h44" stroke="#7669d8" stroke-width="3"/>
+            <text x="48" y="18" text-anchor="middle" fill="#172033" font-size="12">X</text>
+            <path d="M92 80h34m-10-8 10 8-10 8" fill="none" stroke="#6254d9" stroke-width="3"/>
+            <rect class="svg-card-teal" x="135" y="39" width="82" height="82" rx="10" fill="#e4f5ef" stroke="#acdccc"/>
+            <path d="M150 55h52M150 69h52M150 83h52M150 97h52" stroke="#168b82" stroke-width="3"/>
+            <text x="176" y="32" text-anchor="middle" fill="#172033" font-size="12">G = XXᵀ</text>
+            <path d="M225 80h35m-10-8 10 8-10 8" fill="none" stroke="#6254d9" stroke-width="3"/>
+            <rect x="272" y="28" width="72" height="105" rx="12" fill="#d9dce6"/>
+            <path d="M286 58q22-30 44 0v34q-22 28-44 0z" fill="#858fa7"/>
+            <path d="M288 72h13m16 0h13m-29 17q8 6 16 0" stroke="#e8eaf0" stroke-width="3" fill="none" stroke-linecap="round"/>
+            <text x="308" y="151" text-anchor="middle" fill="#172033" font-size="12">pixel-space eigenface</text>
+          </svg>
+          <p>Computing a 4,096 × 4,096 matrix can be expensive. When there are fewer training photos than pixels, use the smaller photo-by-photo matrix G = XXᵀ. Each eigenvector u of G maps back to pixel space as Xᵀu; scaling by √λ makes the resulting directions unit length.</p>
+          <p class="math-note">Large λ means a pattern explains more variation in the training set. It does not mean that pattern belongs to one particular person.</p>
+        </article>
+
+        <article id="math-coordinates" class="math-step" tabindex="-1">
+          <span class="math-step-number" aria-hidden="true">5</span>
+          <h3>Coordinates compress a face</h3>
+          <p>Once the eigenfaces form a basis, describe a new centered image by its projection onto each one. The resulting weights say how much of each learned pattern is present.</p>
+          <div class="math-formula">wᵢ = vᵢᵀ(x − m)<br>x ≈ m + ∑ᵢ₌₁ᵏ wᵢvᵢ</div>
+          <svg class="math-visual" viewBox="0 0 360 150" role="img" aria-labelledby="weights-title weights-desc">
+            <title id="weights-title">A face described by a short list of coordinates</title>
+            <desc id="weights-desc">The mean face plus weighted eigenface patterns gives an approximation of the input image.</desc>
+            <circle cx="60" cy="65" r="36" fill="#e3e6ee"/>
+            <path d="M43 60h9m17 0h9m-27 17q9 7 18 0" stroke="#7b8599" stroke-width="3" fill="none" stroke-linecap="round"/>
+            <text x="60" y="125" text-anchor="middle" fill="#172033" font-size="12">mean face m</text>
+            <text x="113" y="72" fill="#6254d9" font-size="24">+</text>
+            <rect class="svg-card-purple" x="151" y="38" width="40" height="56" rx="8" fill="#eeeaff"/>
+            <path d="M160 53h22m-22 12h22m-22 12h22" stroke="#7669d8" stroke-width="3"/>
+            <text x="171" y="125" text-anchor="middle" fill="#172033" font-size="12">weights w</text>
+            <path d="M204 67h42m-11-8 11 8-11 8" fill="none" stroke="#6254d9" stroke-width="3"/>
+            <circle cx="294" cy="65" r="36" fill="#cbd1df"/>
+            <path d="M277 60h9m17 0h9m-27 17q9 7 18 0" stroke="#535d74" stroke-width="3" fill="none" stroke-linecap="round"/>
+            <text x="294" y="125" text-anchor="middle" fill="#172033" font-size="12">approximate face</text>
+          </svg>
+          <p id="math-normalised-template" tabindex="-1">Keeping fewer coordinates gives a shorter description but loses detail; keeping more preserves more of the original variation. In the gate, the chosen eigenface coordinates become a compact template. They are normalised before comparison, so the template focuses on direction rather than overall magnitude.</p>
+        </article>
+
+        <article id="math-cosine-threshold" class="math-step" tabindex="-1">
+          <span class="math-step-number" aria-hidden="true">6</span>
+          <h3>Cosine similarity makes the decision</h3>
+          <p>For enrollment, the gate projects several captured images and averages their coordinate vectors to form a template. For a verification attempt, it repeats the same image-processing and projection steps, then compares the new vector with that template.</p>
+          <div class="math-formula">cos θ = (a · b) / (‖a‖ ‖b‖)<br>accept when similarity ≥ configured threshold</div>
+          <svg class="math-visual" viewBox="0 0 300 180" role="img" aria-labelledby="similarity-title similarity-desc">
+            <title id="similarity-title">Comparing two face-coordinate vectors by angle</title>
+            <desc id="similarity-desc">Two nearly aligned arrows have a small angle and high cosine similarity. More separated arrows have lower similarity.</desc>
+            <path d="M34 140H270M55 158V22" stroke="#b2bac8" stroke-width="1.5"/>
+            <path d="M55 140L225 55" stroke="#168b82" stroke-width="5"/>
+            <path d="M55 140L220 105" stroke="#e08a36" stroke-width="5"/>
+            <path d="M95 140A40 40 0 0 0 91 120" fill="none" stroke="#6254d9" stroke-width="3"/>
+            <text x="105" y="132" fill="#6254d9" font-size="15" font-weight="700">θ</text>
+            <text class="svg-label-av" x="222" y="49" fill="#11756e" font-size="13" font-weight="700">enrolled</text>
+            <text class="svg-label-v" x="220" y="119" fill="#a85b12" font-size="13" font-weight="700">new</text>
+          </svg>
+          <p>Cosine similarity depends on the angle between the two vectors: closer directions give a larger score. The application grants access when the score meets the model’s configured threshold. It is a thresholded comparison, not a proof of identity.</p>
+          <p class="math-note">Lighting, camera angle, expression, and image quality can all affect the result. A real access system needs careful testing, consent, and appropriate security controls.</p>
+        </article>
+      </div>
+
+      <div class="math-flow" aria-label="Summary of the face-matching pipeline">
+        <button class="math-flow-button" type="button" aria-controls="math-pixels" data-math-target="math-pixels">Image pixels</button>
+        <button class="math-flow-button" type="button" aria-controls="math-coordinates" data-math-target="math-coordinates">Eigenface coordinates</button>
+        <button class="math-flow-button" type="button" aria-controls="math-normalised-template" data-math-target="math-normalised-template">Normalised template</button>
+        <button class="math-flow-button" type="button" aria-controls="math-cosine-threshold" data-math-target="math-cosine-threshold">Cosine score and threshold</button>
+      </div>
+    </section>

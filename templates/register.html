@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>Create Face Gate Account</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
+  <script defer src="{{ url_for('static', filename='password-toggle.js') }}"></script>
+  <script defer src="{{ url_for('static', filename='signup-form.js') }}"></script>
   <script defer src="{{ url_for('static', filename='theme.js') }}"></script>
   <style>
     :root {
@@ -56,6 +57,9 @@
     input, button { width: 100%; min-height: 46px; padding: 10px 12px; border-radius: 9px; font: inherit; }
     input { border: 1px solid #cbd2e0; color: inherit; background: #fff; }
     input:focus { outline: 3px solid #dcd7ff; border-color: #6254d9; }
+    .password-control { display: flex; align-items: center; gap: 8px; }
+    .password-control input { flex: 1; min-width: 0; }
+    .password-toggle { flex: 0 0 auto; width: auto; min-height: 46px; margin: 0; padding: 8px 11px; border: 1px solid #cbd2e0; border-radius: 9px; color: #5144c1; background: #fff; font: inherit; font-weight: 600; cursor: pointer; transition: none; }
     button {
       margin-top: 10px;
       border: 0;
@@ -67,9 +71,6 @@
     }
     button:hover { filter: brightness(.94); transform: translateY(-1px); }
     button:focus-visible, a:focus-visible { outline: 3px solid #a69cff; outline-offset: 3px; }
-    #status { min-height: 1.5em; margin: 14px 0 0; font-size: .94rem; }
-    #status.error { color: #a32121; }
-    #status.success { color: #176b3a; }
     .links { margin: 18px 0 0; text-align: center; }
     a { color: #5144c1; font-weight: 600; }
     .strength-bar { height: 6px; overflow: hidden; border-radius: 999px; background: #e5e7ee; }
@@ -78,72 +79,84 @@
     .strength-fill.medium { background: #e7a63b; }
     .strength-fill.strong { background: #32a66a; }
     .strength-label { margin: 0; color: #69758a; font-size: .88rem; }
+    .password-suggest { min-height: 40px; margin: 0; padding: 8px 11px; border: 1px solid #cbd2e0; border-radius: 9px; color: #5144c1; background: #f8f7ff; font: inherit; font-weight: 650; cursor: pointer; }
     @media (max-width: 480px) { main { padding: 28px 22px; } }
   </style>
+  <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
 </head>
-<body>
+<body class="auth-page">
   <button class="theme-toggle" type="button" data-theme-toggle>Dark mode</button>
   <main>
     <p class="brand">BIOMETRIC FACE GATE</p>
     <h1>Create your account</h1>
-    <p class="intro">Sign up to get started with secure face verification.</p>
-    <form id="register-form">
+    <p class="intro">You get a private database file of your own. After creating your account and signing in, the camera will capture three enrollment photos for your face profile.</p>
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for category, message in messages %}
+        <p class="flash {{ category }}" role="{{ 'status' if category == 'success' else 'alert' }}">{{ message }}</p>
+      {% endfor %}
+    {% endwith %}
+    <form id="register-form" method="post" action="{{ url_for('register') }}" autocomplete="on" data-student-signup-form>
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <label for="name">Full name</label>
       <input id="name" name="name" autocomplete="name" required>
+      <label for="roll-number">Roll number</label>
+      <input id="roll-number" name="roll_number" maxlength="50" autocomplete="off" required>
+      <label for="branch">Branch</label>
+      <select id="branch" name="branch" data-branch-select required>
+        <option value="">Choose branch</option>
+        <option value="AIAGAI">AIAGAI</option>
+        <option value="AIDE">AIDE</option>
+        <option value="AIML">AIML</option>
+        <option value="CSE">CSE</option>
+        <option value="CSE (Data Science)">CSE (Data Science)</option>
+        <option value="Full Stack">Full Stack</option>
+        <option value="QE">QE</option>
+        <option value="GAI">GAI</option>
+        <option value="CSE (AI &amp; ML)">CSE (AI &amp; ML)</option>
+        <option value="IT">IT</option>
+        <option value="ECE">ECE</option>
+        <option value="EEE">EEE</option>
+        <option value="Mechanical">Mechanical</option>
+        <option value="Civil">Civil</option>
+        <option value="Other">Other</option>
+      </select>
+      <input id="other-branch" name="other_branch" maxlength="80" placeholder="Specify your branch" aria-label="Specify your branch" data-other-branch hidden>
+      <label for="academic-year">Year</label>
+      <select id="academic-year" name="academic_year" required>
+        <option value="">Choose year</option>
+        <option value="1st year">1st year</option>
+        <option value="2nd year">2nd year</option>
+        <option value="3rd year">3rd year</option>
+        <option value="4th year">4th year</option>
+      </select>
       <label for="email">Email</label>
-      <input id="email" name="email" type="email" autocomplete="email" required>
-      <label for="password">Password</label>
-      <input id="password" name="password" type="password" autocomplete="new-password"
-             pattern="(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}"
-             title="Use at least 8 characters with an uppercase letter, a lowercase letter, a digit, and a special character."
-             required>
-      <div class="strength-bar" aria-hidden="true"><div class="strength-fill" id="strength-fill"></div></div>
-      <p class="strength-label" id="strength-label" aria-live="polite">Use 8+ characters with upper- and lowercase letters, a number, and a symbol.</p>
+      <input id="email" name="email" type="email" autocomplete="username" required>
+      <label for="password">New password</label>
+      <div class="password-control">
+        <input id="password" name="password" type="password" autocomplete="new-password"
+               pattern="(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}"
+               title="Use at least 8 characters with an uppercase letter, a lowercase letter, a digit, and a special character."
+               data-password-input required>
+        <button class="password-toggle" type="button" aria-controls="password" aria-label="Show password" aria-pressed="false" data-password-toggle>Show</button>
+      </div>
+      <button class="password-suggest" type="button" data-password-suggest>Suggest a strong password</button>
+      <div class="strength-bar" aria-hidden="true"><div class="strength-fill" data-password-strength-fill></div></div>
+      <p class="strength-label" data-password-strength-label aria-live="polite">Password strength: not checked.</p>
+      <ul class="password-requirements">
+        <li>At least 8 characters</li>
+        <li>A capital letter</li>
+        <li>A small letter</li>
+        <li>A number</li>
+        <li>A special character such as ! @ # $ %</li>
+      </ul>
+      <label class="consent-row" for="biometric-consent">
+        <input id="biometric-consent" name="biometric_consent" type="checkbox" value="yes" required>
+        <span>I agree that this site stores some pictures of my face, encrypted, to check who I am. I can delete them myself.</span>
+      </label>
+      <p class="strength-label">Three enrollment photos are encrypted before storage. Later verification photos are processed for the check and discarded. You can remove your saved photos and face template with “Delete my stored face data” on the camera-check page.</p>
       <button type="submit">Create account</button>
     </form>
-    <p id="status" aria-live="polite"></p>
     <p class="links">Already have an account? <a href="{{ url_for('login') }}">Sign in</a></p>
   </main>
-  <script>
-    const passwordInput = document.getElementById("password");
-    const strengthFill = document.getElementById("strength-fill");
-    const strengthLabel = document.getElementById("strength-label");
-    passwordInput.addEventListener("input", () => {
-      const password = passwordInput.value;
-      const checks = [
-        password.length >= 8,
-        /[A-Z]/.test(password),
-        /[a-z]/.test(password),
-        /\d/.test(password),
-        /[^A-Za-z0-9]/.test(password),
-      ];
-      const score = checks.filter(Boolean).length;
-      strengthFill.style.width = `${score * 20}%`;
-      strengthFill.className = `strength-fill ${score <= 2 ? "weak" : score <= 4 ? "medium" : "strong"}`;
-      strengthLabel.textContent = score === 5 ? "Strong password" : "Password strength: " + ["very weak", "weak", "weak", "fair", "good"][score];
-    });
-
-    document.getElementById("register-form").addEventListener("submit", async (event) => {
-      event.preventDefault();
-      const status = document.getElementById("status");
-      status.className = "";
-      try {
-        const response = await fetch("{{ url_for('register') }}", {
-          method: "POST",
-          body: new FormData(event.currentTarget)
-        });
-        const result = await response.json();
-        status.textContent = result.msg || "Registration failed.";
-        status.className = result.status === "registered" ? "success" : "error";
-        if (result.status === "registered") {
-          window.setTimeout(() => window.location.href = "{{ url_for('login') }}", 900);
-        }
-      } catch (error) {
-        status.textContent = "Could not reach the registration service. Please try again.";
-        status.className = "error";
-      }
-    });
-  </script>
 </body>
 </html>

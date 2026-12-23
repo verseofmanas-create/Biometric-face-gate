@@ -2,13 +2,24 @@
 # models.py  –  SQLAlchemy core for the multi‑DB system
 # -------------------------------------------------
 from sqlalchemy import (
-    create_engine, Column, Integer, String, Boolean, Text, DateTime, inspect, text
+    create_engine, Column, Integer, String, Boolean, Text, DateTime, Index, inspect, text
 )
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.types import TypeDecorator
 import datetime
 import os
 import pathlib
+
+from data_protection import (
+    decrypt_sensitive_text,
+    email_lookup_hash,
+    encrypt_sensitive_text,
+    is_encrypted_sensitive_text,
+    name_lookup_hash,
+    roll_number_lookup_hash,
+)
 
 # ------------------------------------------------------------------
 # 1️⃣  Main engine – the file that already exists (users.db)
@@ -17,10 +28,22 @@ BASE_DIR = pathlib.Path(__file__).parent
 DATA_DIR = pathlib.Path(os.environ.get("FACE_GATE_DATA_DIR", BASE_DIR)).expanduser().resolve()
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 DB_PATH = DATA_DIR / "users.db"
+FACIAL_DATA_DIR = DATA_DIR / "students_facial data"
 engine_main = create_engine(f"sqlite:///{DB_PATH}", echo=False)
 SessionMain = sessionmaker(bind=engine_main)
 
 Base = declarative_base()
+
+
+class EncryptedText(TypeDecorator):
+    impl = Text
+    cache_ok = True
+
+    def process_bind_param(self, value, _dialect):
+        return encrypt_sensitive_text(value)
+
+    def process_result_value(self, value, _dialect):
+        return decrypt_sensitive_text(value)
 
 
 # -------------------------------------------------
@@ -29,10 +52,21 @@ Base = declarative_base()
 class User(Base):
     """Core user record – stored once in users.db."""
     __tablename__ = "users"
+    __table_args__ = (
+        Index("uq_users_email_lookup_hash", "email_lookup_hash", unique=True),
+        Index("uq_users_roll_number_lookup_hash", "roll_number_lookup_hash", unique=True),
+        Index("ix_users_name_lookup_hash", "name_lookup_hash"),
+    )
 
     id = Column(Integer, primary_key=True)
-    name = Column(String(120), nullable=False)
-    email = Column(String(120), unique=True, nullable=False)
+    name = Column(EncryptedText(), nullable=False)
+    email = Column(EncryptedText(), nullable=False)
+    roll_number = Column(EncryptedText(), nullable=True)
+    branch = Column(EncryptedText(), nullable=True)
+    academic_year = Column(EncryptedText(), nullable=True)
+    name_lookup_hash = Column(String(64), nullable=True)
+    email_lookup_hash = Column(String(64), nullable=True)
+    roll_number_lookup_hash = Column(String(64), nullable=True)
     password_hash = Column(String(128), nullable=False)
     # a tiny JSON column that stores the eigen‑face weights (kept for quick access)
     face_weights_json = Column(Text, nullable=True)
@@ -41,6 +75,9 @@ class User(Base):
     biometric_consent_at = Column(DateTime, nullable=True)
     # a reference to the *user‑specific* database (path only)
     user_db_path = Column(String(200), nullable=True)
+    password_reset_token_hash = Column(String(64), nullable=True)
+    password_reset_expires_at = Column(DateTime, nullable=True)
+    password_reset_requested_at = Column(DateTime, nullable=True)
 
 
 class UserDb(Base):
@@ -90,6 +127,155 @@ def upgrade_user_schema(engine):
             connection.execute(text(
                 "ALTER TABLE users ADD COLUMN biometric_consent_at DATETIME"
             ))
+    user_columns = {column["name"] for column in inspect(engine).get_columns("users")}
+    if "password_reset_token_hash" not in user_columns:
+        with engine.begin() as connection:
+            connection.execute(text(
+                "ALTER TABLE users ADD COLUMN password_reset_token_hash VARCHAR(64)"
+            ))
+    user_columns = {column["name"] for column in inspect(engine).get_columns("users")}
+    if "password_reset_expires_at" not in user_columns:
+        with engine.begin() as connection:
+            connection.execute(text(
+                "ALTER TABLE users ADD COLUMN password_reset_expires_at DATETIME"
+            ))
+    user_columns = {column["name"] for column in inspect(engine).get_columns("users")}
+    if "password_reset_requested_at" not in user_columns:
+        with engine.begin() as connection:
+            connection.execute(text(
+                "ALTER TABLE users ADD COLUMN password_reset_requested_at DATETIME"
+            ))
+    user_columns = {column["name"] for column in inspect(engine).get_columns("users")}
+    if "name_lookup_hash" not in user_columns:
+        with engine.begin() as connection:
+            connection.execute(text(
+                "ALTER TABLE users ADD COLUMN name_lookup_hash VARCHAR(64)"
+            ))
+    user_columns = {column["name"] for column in inspect(engine).get_columns("users")}
+    if "email_lookup_hash" not in user_columns:
+        with engine.begin() as connection:
+            connection.execute(text(
+                "ALTER TABLE users ADD COLUMN email_lookup_hash VARCHAR(64)"
+            ))
+    user_columns = {column["name"] for column in inspect(engine).get_columns("users")}
+    if "roll_number" not in user_columns:
+        with engine.begin() as connection:
+            connection.execute(text(
+                "ALTER TABLE users ADD COLUMN roll_number TEXT"
+            ))
+    user_columns = {column["name"] for column in inspect(engine).get_columns("users")}
+    if "branch" not in user_columns:
+        with engine.begin() as connection:
+            connection.execute(text(
+                "ALTER TABLE users ADD COLUMN branch TEXT"
+            ))
+    user_columns = {column["name"] for column in inspect(engine).get_columns("users")}
+    if "academic_year" not in user_columns:
+        with engine.begin() as connection:
+            connection.execute(text(
+                "ALTER TABLE users ADD COLUMN academic_year TEXT"
+            ))
+    user_columns = {column["name"] for column in inspect(engine).get_columns("users")}
+    if "roll_number_lookup_hash" not in user_columns:
+        with engine.begin() as connection:
+            connection.execute(text(
+                "ALTER TABLE users ADD COLUMN roll_number_lookup_hash VARCHAR(64)"
+            ))
+
+    with engine.begin() as connection:
+        connection.execute(text(
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_users_email_lookup_hash "
+            "ON users (email_lookup_hash)"
+        ))
+        connection.execute(text(
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_users_roll_number_lookup_hash "
+            "ON users (roll_number_lookup_hash)"
+        ))
+        connection.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_users_name_lookup_hash "
+            "ON users (name_lookup_hash)"
+        ))
+    migrate_user_sensitive_fields(engine)
+
+
+def migrate_user_sensitive_fields(engine):
+    try:
+        with engine.begin() as connection:
+            rows = connection.execute(text(
+                "SELECT id, name, email, roll_number, branch, academic_year, "
+                "name_lookup_hash, email_lookup_hash, roll_number_lookup_hash "
+                "FROM users"
+            )).mappings().all()
+            for row in rows:
+                name = decrypt_sensitive_text(row["name"])
+                email = decrypt_sensitive_text(row["email"])
+                roll_number = decrypt_sensitive_text(row["roll_number"])
+                branch = decrypt_sensitive_text(row["branch"])
+                academic_year = decrypt_sensitive_text(row["academic_year"])
+                encrypted_name = (
+                    row["name"]
+                    if is_encrypted_sensitive_text(row["name"])
+                    else encrypt_sensitive_text(name)
+                )
+                encrypted_email = (
+                    row["email"]
+                    if is_encrypted_sensitive_text(row["email"])
+                    else encrypt_sensitive_text(email)
+                )
+                encrypted_roll_number = (
+                    row["roll_number"]
+                    if is_encrypted_sensitive_text(row["roll_number"])
+                    else encrypt_sensitive_text(roll_number)
+                )
+                encrypted_branch = (
+                    row["branch"]
+                    if is_encrypted_sensitive_text(row["branch"])
+                    else encrypt_sensitive_text(branch)
+                )
+                encrypted_academic_year = (
+                    row["academic_year"]
+                    if is_encrypted_sensitive_text(row["academic_year"])
+                    else encrypt_sensitive_text(academic_year)
+                )
+                name_index = name_lookup_hash(name)
+                email_index = email_lookup_hash(email)
+                roll_index = (
+                    roll_number_lookup_hash(roll_number)
+                    if roll_number
+                    else None
+                )
+                if (
+                    encrypted_name != row["name"]
+                    or encrypted_email != row["email"]
+                    or encrypted_roll_number != row["roll_number"]
+                    or encrypted_branch != row["branch"]
+                    or encrypted_academic_year != row["academic_year"]
+                    or name_index != row["name_lookup_hash"]
+                    or email_index != row["email_lookup_hash"]
+                    or roll_index != row["roll_number_lookup_hash"]
+                ):
+                    connection.execute(text(
+                        "UPDATE users SET name = :name, email = :email, "
+                        "roll_number = :roll_number, branch = :branch, "
+                        "academic_year = :academic_year, "
+                        "name_lookup_hash = :name_index, "
+                        "email_lookup_hash = :email_index, "
+                        "roll_number_lookup_hash = :roll_index WHERE id = :id"
+                    ), {
+                        "name": encrypted_name,
+                        "email": encrypted_email,
+                        "roll_number": encrypted_roll_number,
+                        "branch": encrypted_branch,
+                        "academic_year": encrypted_academic_year,
+                        "name_index": name_index,
+                        "email_index": email_index,
+                        "roll_index": roll_index,
+                        "id": row["id"],
+                    })
+    except IntegrityError as error:
+        raise RuntimeError(
+            "Account encryption migration found duplicate normalized account details."
+        ) from error
 
 
 def init_db():
